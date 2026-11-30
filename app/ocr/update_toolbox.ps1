@@ -100,6 +100,9 @@ $S = @{
     source = ''
     link   = ''
     files  = 0
+    # Markdown of the sections between the local and the announced version, escaped to one line:
+    # the caller shows "what changed" before asking whether to update.
+    notes  = ''
     msg    = ''
     detail = ''
 }
@@ -113,6 +116,7 @@ function Save-State {
             'source=' + $S.source + "`r`n" +
             'link=' + $S.link + "`r`n" +
             'files=' + $S.files + "`r`n" +
+            'notes=' + (('' + $S.notes -replace "`r`n", "`n") -replace "`n", '\n') + "`r`n" +
             'msg=' + ('' + $S.msg -replace "`r?`n", ' ') + "`r`n" +
             'detail=' + ('' + $S.detail -replace "`r?`n", ' | ') + "`r`n"
     $tmp = $OutFile + '.tmp'
@@ -147,6 +151,33 @@ function Compare-VersionText {
         if ($x -gt $y) { return 1 }
     }
     return 0
+}
+
+# The sections of a CHANGELOG newer than $From (the local version) and not newer than $To (the
+# published one), as raw markdown lines joined by LF. Save-State turns that into one line.
+function Get-NotesText {
+    param([string]$Text, [string]$From, [string]$To, [int]$MaxChars = 6000)
+    if ($Text -eq '' -or $From -eq '') { return '' }
+    $lines = New-Object System.Collections.Generic.List[string]
+    $keep = $false
+    foreach ($line in ($Text -split "`r?`n")) {
+        if ($line -match '^\s*##\s+') {
+            $ver = Get-VersionFromText $line
+            if ($ver -eq '') { break }
+            # Sections are newest first: once one is not newer than the local version, stop.
+            if ((Compare-VersionText $ver $From) -le 0) { break }
+            $keep = ((Compare-VersionText $ver $To) -le 0)
+            if ($keep) { $lines.Add($line.Trim()) }
+            continue
+        }
+        if ($keep) { $lines.Add($line.TrimEnd()) }
+    }
+    while ($lines.Count -gt 0 -and $lines[$lines.Count - 1].Trim() -eq '') {
+        $lines.RemoveAt($lines.Count - 1)
+    }
+    $text = ($lines -join "`n")
+    if ($text.Length -gt $MaxChars) { $text = $text.Substring(0, $MaxChars) }
+    return $text
 }
 
 # ---------------------------------------------------------------- baidu pan share
@@ -401,6 +432,8 @@ Save-State
 $tmpRoot = Join-Path $dataDir 'update_tmp'
 $pkgRoot = $null
 $zipPath = $null
+# The published CHANGELOG as it was read on the way (the notes below come from it).
+$remoteText = ''
 
 try {
     if ($S.local -eq '') {
@@ -487,6 +520,16 @@ try {
         Save-State
         exit 0
     }
+
+    # ---- what changed between the two versions
+    # The dialog shows this before asking whether to update. The share only announces a version,
+    # so on that path the notes need one short extra read: a slow or blocked GitHub costs the
+    # notes, never the check itself.
+    if ($remoteText -eq '') {
+        try { $remoteText = Get-RemoteText $VersionUrl 6 } catch { $remoteText = '' }
+    }
+    $S.notes = Get-NotesText $remoteText $S.local $S.remote
+    Save-State
 
     # The share can announce a version but cannot hand over the file: unless a package source
     # was named explicitly there is nothing to download, so say so and let the caller offer the

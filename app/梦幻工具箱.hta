@@ -239,8 +239,10 @@
     #updDoneDialog { z-index: 996; width: 520px; }
     #updDoneTitle { margin-bottom: 6px; }
     #updDoneLead { font-size: 13px; color: #3d444d; line-height: 1.55; }
-    #updDoneScroll { margin-top: 8px; padding-top: 6px; border-top: 1px solid #c2c8d0; font-size: 13px; color: #3d444d; line-height: 1.55; overflow-y: hidden; }
-    #updDoneScroll b { color: #7b43f5; }
+    #updDoneScroll, #updNotes { margin-top: 8px; padding-top: 6px; border-top: 1px solid #c2c8d0; font-size: 13px; color: #3d444d; line-height: 1.55; overflow-y: hidden; }
+    #updDoneScroll b, #updNotes b { color: #7b43f5; }
+    /* 检查更新时没有说明（没读到 CHANGELOG）就不占位 */
+    #updNotes { display: none; }
     /* quirks 下 max-height 不生效：限高由脚本按内容量好后设固定 height，超出在窗内滚动 */
     .upd-done-ver { margin: 8px 0 4px; font-weight: bold; color: #3d444d; }
     .upd-done-p { margin: 4px 0; }
@@ -248,10 +250,10 @@
     .upd-done-list li { margin: 3px 0; }
     .upd-done-code { padding: 0 2px; font-family: Consolas, "Courier New", monospace; background-color: #e4e7eb; }
     #updDoneNote { margin-top: 6px; font-size: 12px; color: #70787f; }
-    body.dark #updDoneLead, body.dark #updDoneScroll { color: #c6cad0; }
-    body.dark #updDoneScroll { border-color: #3c424a; }
+    body.dark #updDoneLead, body.dark #updDoneScroll, body.dark #updNotes { color: #c6cad0; }
+    body.dark #updDoneScroll, body.dark #updNotes { border-color: #3c424a; }
     body.dark .upd-done-ver { color: #aeb4bc; }
-    body.dark #updDoneScroll b { color: #8b5cf6; }
+    body.dark #updDoneScroll b, body.dark #updNotes b { color: #8b5cf6; }
     body.dark .upd-done-code { background-color: #33383f; }
     body.dark #updDoneNote { color: #7c828a; }
     /* 自动检测更新开关：勾选框按原生大小显示（.input-bar input 默认 150×30 会把它撑大） */
@@ -5582,17 +5584,64 @@
     ' 网盘上先看到新版本时用这个弹窗：链接可点（交给默认浏览器，不在 HTA 里跳走），
     ' 旁边一个“自动更新”按钮改走 GitHub 下载，下载不成就留在窗里说明只能手动下载
     Sub UpdDlgShow(strTitle, strBody)
+        Dim objNotes
         On Error Resume Next
         document.getElementById("updTitle").innerText = strTitle
         document.getElementById("updBody").innerHTML = strBody
         document.getElementById("updLink").innerText = updLink
         document.getElementById("updNote").innerText = ""
+        ' 失败提示不带更新说明：上一次的说明区块要收起来，否则会挂在原因下面
+        Set objNotes = document.getElementById("updNotes")
+        objNotes.innerHTML = ""
+        objNotes.style.display = "none"
+        objNotes.style.height = ""
         Err.Clear
         On Error GoTo 0
         If Not updDlgShown Then
             updDlgShown = True
             OpenPetDialog "upd", updDlgScroll, False
         End If
+    End Sub
+    ' 发现新版本的弹窗：一行写清从哪版到哪版，下面列这一段的改动，再一行说怎么更新。
+    ' 说明区先按内容自然高度量一次，超过上限才设固定 height 内部滚动（quirks 下 max-height 无效）
+    Sub UpdOfferShow(strLocal, strRemote, strNotes, strNote)
+        Dim objBox, lngNeed, lngMax
+        updOffer = strRemote
+        On Error Resume Next
+        document.getElementById("updTitle").innerText = "发现新版本 v" & strRemote
+        document.getElementById("updBody").innerHTML = "当前 v" & strLocal & " → <b>v" & strRemote & "</b>"
+        document.getElementById("updLink").innerText = updLink
+        document.getElementById("updNote").innerText = strNote
+        document.getElementById("updNote").style.color = ""
+        Set objBox = document.getElementById("updNotes")
+        objBox.innerHTML = strNotes
+        objBox.style.height = ""
+        objBox.style.overflow = "hidden"
+        If strNotes = "" Then
+            objBox.style.display = "none"
+        Else
+            objBox.style.display = "block"
+        End If
+        Err.Clear
+        On Error GoTo 0
+        updDlgShown = True
+        OpenPetDialog "upd", updDlgScroll, True
+        If strNotes = "" Then Exit Sub
+        On Error Resume Next
+        lngNeed = objBox.scrollHeight
+        Err.Clear
+        On Error GoTo 0
+        If lngNeed <= 0 Then Exit Sub
+        lngMax = document.body.clientHeight - 260
+        If lngMax > 320 Then lngMax = 320
+        If lngMax < 120 Then lngMax = 120
+        If lngNeed > lngMax Then
+            UpdLimitNotes objBox, lngMax
+        Else
+            objBox.style.pixelHeight = lngNeed + 8
+        End If
+        ' 限高后整个弹窗矮了一截，重新摆一次居中
+        OpenPetDialog "upd", updDlgScroll, True
     End Sub
     Sub UpdDlgClose
         If Not updDlgShown Then Exit Sub
@@ -5861,15 +5910,22 @@
         Next
         UpdMdInline = strOut
     End Function
-    ' 把 CHANGELOG.md 里比 strFrom 新的小节（文件按版本从新到旧排）拼成弹窗正文；
-    ' 读不到或没有更新的小节就返回空串，由调用方改说一句“看 CHANGELOG.md”
+    ' 把 CHANGELOG 里比 strFrom 新的小节拼成弹窗正文；读不到或没有更新的小节就返回空串，
+    ' 由调用方决定是不显示区块还是改说一句
     Function UpdNotesHtml(strFrom)
-        Dim fso, strPath, arrLine, i, strLine, strVer, strRest, strHtml, bList, bSec
+        Dim fso, strPath
         UpdNotesHtml = ""
         Set fso = CreateObject("Scripting.FileSystemObject")
         strPath = UpdRootDir() & "\CHANGELOG.md"
         If Not fso.FileExists(strPath) Then Exit Function
-        arrLine = Split(Replace(Replace(OcrReadFileSmart(strPath), vbCrLf, vbLf), vbCr, vbLf), vbLf)
+        UpdNotesHtml = UpdNotesHtmlText(OcrReadFileSmart(strPath), strFrom)
+    End Function
+    ' 同一套渲染：检查到新版本时正文来自脚本读到的远端 CHANGELOG，升级完成时来自本地那份
+    Function UpdNotesHtmlText(strText, strFrom)
+        Dim arrLine, i, strLine, strVer, strRest, strHtml, bList, bSec
+        UpdNotesHtmlText = ""
+        If strText = "" Then Exit Function
+        arrLine = Split(Replace(Replace(strText, vbCrLf, vbLf), vbCr, vbLf), vbLf)
         strHtml = ""
         bList = False
         bSec = False
@@ -5911,8 +5967,39 @@
             End If
         Next
         If bList Then strHtml = strHtml & "</ul>"
-        UpdNotesHtml = strHtml
+        UpdNotesHtmlText = strHtml
     End Function
+    ' 限高别落在半行字上：在说明区里找还能完整放下的最后一条（段落 / 列表项），高度收到它的底边。
+    ' 行之间有 20px 行高，版本标题还带上下 margin，算不出来，只能按实际布局量
+    Function UpdSnapHeight(objBox, lngMax)
+        Dim el, lngBottom, lngBest, strTag, strCls, lngPad
+        UpdSnapHeight = lngMax
+        lngBest = 0
+        ' 说明区顶部垫了 6px 内边距（见 #updDoneScroll / #updNotes 样式）：条目按内容区顶边量，高度得加回来
+        lngPad = 6
+        On Error Resume Next
+        For Each el In objBox.all
+            strTag = LCase(el.tagName)
+            strCls = LCase(el.className)
+            ' 只落在段落 / 列表项底边：版本标题不单独当最后一条（标题下面一条都不显，看着像那版没改东西）
+            If strTag = "li" Or strCls = "upd-done-p" Then
+                lngBottom = el.offsetTop + el.offsetHeight + lngPad
+                If lngBottom > lngBest And lngBottom <= lngMax - 2 Then lngBest = lngBottom
+            End If
+        Next
+        Err.Clear
+        On Error GoTo 0
+        ' 一条都放不下就按原限高切（说明区外面还托着标题和按钮，不能收到很小）
+        If lngBest > 80 Then UpdSnapHeight = lngBest
+    End Function
+    ' 限高到整条：先按自然高度量一次，装上滚动条后正文变窄会重排，再量一次才准
+    Sub UpdLimitNotes(objBox, lngMax)
+        Dim i
+        objBox.style.overflow = "auto"
+        For i = 1 To 2
+            objBox.style.pixelHeight = UpdSnapHeight(objBox, lngMax)
+        Next
+    End Sub
     ' 更新成功后的弹窗：写明升到哪个版本、这次加/修了什么，替掉原来只说“已更新”的消息框。
     ' 跨版本升级时把中间每一节都列出来，玩家一眼能看到自己错过了什么。
     Sub UpdShowDone(strVer, lngFiles, strDetail)
@@ -5964,8 +6051,7 @@
         If lngMax > 340 Then lngMax = 340
         If lngMax < 140 Then lngMax = 140
         If lngNeed > lngMax Then
-            objBody.style.pixelHeight = lngMax
-            objBody.style.overflow = "auto"
+            UpdLimitNotes objBody, lngMax
             ' 限高后整个弹窗矮了一截，重新摆一次居中
             OpenPetDialog "updDone", updDoneScroll, True
         Else
@@ -5973,15 +6059,14 @@
         End If
     End Sub
     Sub UpdApply(dic)
-        Dim strStatus, strLocal, strRemote, strDetail, strAsk, lngFiles, strMsg, strSource, strWhere, strLink, strBody
+        Dim strStatus, strLocal, strRemote, strDetail, strAsk, lngFiles, strMsg, strLink, strNotes
         strStatus = ""
         strLocal = ""
         strRemote = ""
         strDetail = ""
         strMsg = ""
-        strSource = ""
-        strWhere = ""
         strLink = ""
+        strNotes = ""
         lngFiles = 0
         On Error Resume Next
         strStatus = dic("status")
@@ -5989,19 +6074,14 @@
         strRemote = dic("remote")
         strDetail = dic("detail")
         strMsg = dic("msg")
-        strSource = dic("source")
         If dic("files") <> "" Then lngFiles = CLng(dic("files"))
         If dic.Exists("link") Then strLink = dic("link")
+        If dic.Exists("notes") Then strNotes = dic("notes")
         Err.Clear
         On Error GoTo 0
         If strLink = "" Then strLink = UpdShareUrl()
-        If strSource = "cloud" Then
-            strWhere = "百度网盘"
-        ElseIf strSource = "github" Then
-            strWhere = "GitHub"
-        Else
-            strWhere = "自定义源"
-        End If
+        ' 脚本把远端 CHANGELOG 的换行转成了字面 \n（结果文件一行一个键），这里解开再渲染
+        strNotes = Replace(strNotes, "\n", vbLf)
         If strLocal <> "" Then
             updLocal = strLocal
             UpdShowVersionText strLocal
@@ -6016,17 +6096,11 @@
         End If
         If strStatus = "available" Then
             If updMode = "check" Then
-                ' 拼成变量再问：多行 If 条件（续行）在静态校验里数不准缩进层次
-                strAsk = "发现新版本 v" & strRemote & "（当前 v" & strLocal & "，版本来自" & strWhere & "）。" & vbCrLf & vbCrLf & _
-                    "现在下载并替换本地文件吗？" & vbCrLf & _
-                    "· 约 1~2 分钟，期间请不要关闭工具箱" & vbCrLf & _
-                    "· 锁定的角色、框选区域、宠环记录等本机数据都会保留" & vbCrLf & _
-                    "· 题库会换成新版本的，旧题库先备份到 app\data\ocr_tiku.prev.txt"
-                If MsgBox(strAsk, vbYesNo + vbQuestion, "检查更新") = vbYes Then
-                    UpdRun "apply"
-                Else
-                    UpdSetStatus "有新版本 v" & strRemote & "，想更新时再点“检查更新”", ""
-                End If
+                ' 不再用系统消息框：同一个弹窗里先说“从哪版到哪版”，再列这一段的改动
+                updLink = strLink
+                UpdOfferShow strLocal, strRemote, UpdNotesHtmlText(strNotes, strLocal), "点「自动更新」下载并替换本地文件，约 1~2 分钟，期间别关工具箱。本机数据都保留。"
+                ' 窗里已经把版本和怎么更新都说全了，状态行不再重复一条
+                UpdSetStatus "", ""
             Else
                 UpdNote "正在更新…", ""
             End If
@@ -6058,13 +6132,8 @@
         End If
         ' 网盘只肯报版本、不给匿名下载：弹窗里给分享链接，旁边的“自动更新”改走 GitHub
         If strStatus = "manual" Then
-            updOffer = strRemote
             updLink = strLink
-            strBody = "现在用的是 v" & strLocal & "，<b>" & strWhere & "</b>上已经有 <b>v" & strRemote & "</b>。" & "<br><br>" & _
-                "· 点「自动更新」：去 GitHub 查一遍并自动下载替换，约 1~2 分钟；锁定的角色、框选区域、宠环记录都保留。" & "<br>" & _
-                "· GitHub 连不上、或者还没推上去时会在这里说明，那就用下面的链接手动下载：" & _
-                "zip 解压后覆盖原文件夹，exe 直接替换原来的 exe。"
-            UpdDlgShow "发现新版本 v" & strRemote, strBody
+            UpdOfferShow strLocal, strRemote, UpdNotesHtmlText(strNotes, strLocal), "点「自动更新」由 GitHub 下载并替换；连不上就用下面的链接手动下载。本机数据都保留。"
             ' 窗里已经把版本和怎么更新都说全了，状态行不再重复一条
             UpdSetStatus "", ""
             Exit Sub
@@ -6076,11 +6145,9 @@
                 Exit Sub
             End If
             UpdSetStatus "网盘里还没看到新包，GitHub 也没读到新版本", "#b33"
-            strAsk = "百度网盘里还没看到新版本，GitHub 那边也没读到，所以先没动你的文件。" & vbCrLf & vbCrLf & _
-                "多半是刚发布、包还没传完，过十分钟再点一次“检查更新”就行。" & vbCrLf & _
-                "你自己的网要是也断着，先连上网再点。" & vbCrLf & vbCrLf & _
-                "想先去分享页扫一眼也可以：" & vbCrLf & strLink & vbCrLf & vbCrLf & _
-                "要现在打开吗？"
+            strAsk = "网盘里还没看到新包，GitHub 也没读到，所以没动你的文件。" & vbCrLf & _
+                "多半是刚发布、包还没传完，过十分钟再点一次「检查更新」就行。" & vbCrLf & vbCrLf & _
+                "要现在打开分享页看看吗？"
             If MsgBox(strAsk, vbYesNo + vbQuestion, "检查更新") = vbYes Then UpdOpenLink strLink
             Exit Sub
         End If
@@ -6091,8 +6158,8 @@
                 Exit Sub
             End If
             UpdSetStatus "百度网盘上已经是 v" & strRemote & "，但能自动下载的包还是旧的", "#b33"
-            strAsk = "百度网盘分享里已经有 v" & strRemote & "，但自动下载的包还没跟上，所以这次没动你的文件，免得把本地换回旧版。" & vbCrLf & vbCrLf & _
-                "想现在就用新版的话，可以打开分享页手动下载；也可以等发布那边同步好，再点一次“检查更新”。" & vbCrLf & vbCrLf & _
+            strAsk = "网盘上已经是 v" & strRemote & "，能自动下载的包还是旧的，所以没动你的文件，免得换回旧版。" & vbCrLf & vbCrLf & _
+                "想现在就用新版，可以打开分享页手动下载；也可以等发布那边同步好再点一次「检查更新」。" & vbCrLf & vbCrLf & _
                 "要现在打开分享页吗？"
             If MsgBox(strAsk, vbYesNo + vbQuestion, "检查更新") = vbYes Then UpdOpenLink strLink
             Exit Sub
@@ -6102,13 +6169,10 @@
             Exit Sub
         End If
         UpdSetStatus "没能检查更新，稍后再点一次试试", "#b33"
-        strAsk = "这次没检查成功，多半是这两种情况：" & vbCrLf & _
-            "· 网络不通：浏览器也打不开 GitHub 或百度网盘" & vbCrLf & _
-            "· 安全软件把工具箱偷偷调起的 PowerShell 拦了" & vbCrLf & vbCrLf & _
-            "连着网再点一次“检查更新”通常就好了。" & vbCrLf & _
-            "也可以直接去百度网盘分享页下载新版（zip 解压覆盖，或者换掉 exe）：" & vbCrLf & _
-            strLink & vbCrLf & vbCrLf & _
-            "技术细节（给排查用，看不懂没关系）：" & vbCrLf & UpdErrorText(strDetail) & vbCrLf & vbCrLf & _
+        strAsk = "这次没检查成功，可能是网络不通（浏览器也打不开 GitHub 或网盘），" & _
+            "或者安全软件把工具箱调起的 PowerShell 拦了。" & vbCrLf & _
+            "连上网再点一次「检查更新」通常就好，也可以直接去分享页手动下载。" & vbCrLf & vbCrLf & _
+            "技术细节（给排查用）：" & UpdErrorText(strDetail) & vbCrLf & vbCrLf & _
             "要现在打开分享页吗？"
         If MsgBox(strAsk, vbYesNo + vbExclamation, "更新失败") = vbYes Then UpdOpenLink strLink
     End Sub
@@ -7682,7 +7746,8 @@ function OcrUrlEncodeJs(s) { return encodeURIComponent(String(s)); }
     <div id="updDialog">
         <div id="updTitle"></div>
         <div id="updBody"></div>
-        <div class="pet-cost-note">下载页（点链接用浏览器打开）：<a id="updLink" href="#" onclick="UpdDlgOpen" title="点击用默认浏览器打开分享页">—</a></div>
+        <div id="updNotes"></div>
+        <div class="pet-cost-note">手动下载：<a id="updLink" href="#" onclick="UpdDlgOpen" title="点击用默认浏览器打开分享页">—</a></div>
         <div id="updNote"></div>
         <div class="pet-cost-btns"><button class="sq-dialog-btn" id="btnUpdAuto" onclick="UpdDlgAuto">自动更新</button><button class="sq-dialog-btn" onclick="UpdDlgOpen">打开下载页</button><button class="sq-dialog-btn" onclick="UpdDlgClose">稍后再说</button></div>
     </div>
