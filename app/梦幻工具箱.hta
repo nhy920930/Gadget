@@ -164,16 +164,16 @@
     td.pet-hist-today { font-weight: bold; color: #7b43f5; }
     td.pet-hist-has { font-weight: bold; color: #ffffff; background-color: #7b43f5; cursor: pointer; filter: progid:DXImageTransform.Microsoft.gradient(GradientType=1, startColorstr='#FF7B43F5', endColorstr='#FF4895EF'); }
     /* 历史记录查看弹窗：点击日历日期弹出该日汇总与明细 */
-    #petHistOverlay, #petCostOverlay, #petIoOverlay, #updOverlay { position: absolute; left: 0; top: 0; display: none; background-color: #000000; filter: progid:DXImageTransform.Microsoft.Alpha(opacity=40); }
+    #petHistOverlay, #petCostOverlay, #petIoOverlay, #updOverlay, #updDoneOverlay { position: absolute; left: 0; top: 0; display: none; background-color: #000000; filter: progid:DXImageTransform.Microsoft.Alpha(opacity=40); }
     #petHistOverlay { z-index: 970; }
     #petHistDialog { z-index: 971; width: 460px; }
-    #petHistDialog, #petCostDialog, #petIoDialog, #updDialog {
+    #petHistDialog, #petCostDialog, #petIoDialog, #updDialog, #updDoneDialog {
         position: absolute; display: none; padding: 12px 14px;
         background-color: #e8eaee;
         border: 2px solid; border-color: #f8fafc #a2a8b2 #a2a8b2 #f8fafc;
         filter: progid:DXImageTransform.Microsoft.gradient(GradientType=0, startColorstr='#F2FFFFFF', endColorstr='#D8D8DCE4');
     }
-    #petHistTitle, #petCostTitle, #petIoTitle, #updTitle { font-weight: bold; font-size: 13px; color: #3d444d; margin-bottom: 8px; }
+    #petHistTitle, #petCostTitle, #petIoTitle, #updTitle, #updDoneTitle { font-weight: bold; font-size: 13px; color: #3d444d; margin-bottom: 8px; }
     #petHistBody { max-height: 380px; overflow-y: auto; }
     /* 历史弹窗按攻略弹窗的规则来：标题栏拖动、右下角手柄调整大小；尺寸/位置由脚本按视口算（quirks 下 max-height 无效） */
     .pet-hist-head { cursor: move; }
@@ -212,12 +212,12 @@
         background-color: #eef0f3; color: #2f353c;
         border: 2px solid; border-color: #9aa2ac #ffffff #ffffff #9aa2ac;
     }
-    body.dark #petIoDialog, body.dark #petHistDialog, body.dark #petCostDialog, body.dark #updDialog {
+    body.dark #petIoDialog, body.dark #petHistDialog, body.dark #petCostDialog, body.dark #updDialog, body.dark #updDoneDialog {
         background-color: #2b2f35;
         border-color: #4a5058 #0e1013 #0e1013 #4a5058;
         filter: progid:DXImageTransform.Microsoft.gradient(GradientType=0, startColorstr='#C8333740', endColorstr='#B0252930');
     }
-    body.dark #petIoTitle, body.dark #petHistTitle, body.dark #petCostTitle, body.dark #updTitle { color: #aeb4bc; }
+    body.dark #petIoTitle, body.dark #petHistTitle, body.dark #petCostTitle, body.dark #updTitle, body.dark #updDoneTitle { color: #aeb4bc; }
     body.dark #petIoText {
         background-color: #292d33; color: #d2d6da;
         border-color: #0e1013 #3c424a #3c424a #0e1013;
@@ -234,6 +234,26 @@
     body.dark #updBody b { color: #8b5cf6; }
     body.dark #updLink { color: #6fa8f5; }
     body.dark #updNote { color: #7c828a; }
+    /* 更新完成弹窗：升完级把这一版加/修了什么列出来（内容取自刚替换进来的 CHANGELOG.md） */
+    #updDoneOverlay { z-index: 995; }
+    #updDoneDialog { z-index: 996; width: 520px; }
+    #updDoneTitle { margin-bottom: 6px; }
+    #updDoneLead { font-size: 13px; color: #3d444d; line-height: 1.55; }
+    #updDoneScroll { margin-top: 8px; padding-top: 6px; border-top: 1px solid #c2c8d0; font-size: 13px; color: #3d444d; line-height: 1.55; overflow-y: hidden; }
+    #updDoneScroll b { color: #7b43f5; }
+    /* quirks 下 max-height 不生效：限高由脚本按内容量好后设固定 height，超出在窗内滚动 */
+    .upd-done-ver { margin: 8px 0 4px; font-weight: bold; color: #3d444d; }
+    .upd-done-p { margin: 4px 0; }
+    .upd-done-list { margin: 2px 0 6px; padding-left: 18px; }
+    .upd-done-list li { margin: 3px 0; }
+    .upd-done-code { padding: 0 2px; font-family: Consolas, "Courier New", monospace; background-color: #e4e7eb; }
+    #updDoneNote { margin-top: 6px; font-size: 12px; color: #70787f; }
+    body.dark #updDoneLead, body.dark #updDoneScroll { color: #c6cad0; }
+    body.dark #updDoneScroll { border-color: #3c424a; }
+    body.dark .upd-done-ver { color: #aeb4bc; }
+    body.dark #updDoneScroll b { color: #8b5cf6; }
+    body.dark .upd-done-code { background-color: #33383f; }
+    body.dark #updDoneNote { color: #7c828a; }
     /* 自动检测更新开关：勾选框按原生大小显示（.input-bar input 默认 150×30 会把它撑大） */
     .input-bar .upd-auto-option { width: auto; margin-left: 10px; margin-right: 0; font-size: 13px; font-weight: normal; text-align: left; cursor: pointer; }
     .input-bar .upd-auto-option input { width: 16px; height: 16px; padding: 0; margin: 0 4px 0 0; border: 0; background: transparent; filter: none; vertical-align: middle; }
@@ -379,7 +399,7 @@
     body.dark td.pet-hist-day { color: #b6bcc2; }
     body.dark td.pet-hist-today { color: #8b5cf6; }
     body.dark td.pet-hist-has { color: #ffffff; background-color: #8b5cf6; filter: progid:DXImageTransform.Microsoft.gradient(GradientType=1, startColorstr='#FF8B5CF6', endColorstr='#FF5BA8F5'); }
-    body.dark #petHistOverlay, body.dark #petCostOverlay, body.dark #updOverlay { filter: progid:DXImageTransform.Microsoft.Alpha(opacity=55); }
+    body.dark #petHistOverlay, body.dark #petCostOverlay, body.dark #updOverlay, body.dark #updDoneOverlay { filter: progid:DXImageTransform.Microsoft.Alpha(opacity=55); }
     body.dark #petCostDialog label { color: #aeb4bc; }
     body.dark #petCostDialog input {
         background-color: #292d33; color: #d2d6da;
@@ -5385,6 +5405,10 @@
     updLink = ""
     updDlgShown = False
     updDlgScroll = 0
+    ' 更新完成弹窗：升完级把“这一版加/修了什么”列给玩家看（内容读刚替换进来的 CHANGELOG.md）。
+    ' 运行中的页面还是旧代码，所以升级到“第一个带这个弹窗的版本”时看到的仍是原来的消息框。
+    updDoneShown = False
+    updDoneScroll = 0
     ' 自动检测更新：勾选后每次打开工具箱都静默查一次版本（只比对、不下载），结论只写在
     ' “检查更新”按钮旁那一行（新版本红字、其余灰字），不弹窗、不写状态行。开关存在 app\data，默认关闭。
     updAutoOn = False
@@ -5749,6 +5773,205 @@
             UpdNewHintQuiet "自动检测没连上，稍后可点“检查更新”"
         End If
     End Sub
+    Sub UpdDoneClose
+        If Not updDoneShown Then Exit Sub
+        updDoneShown = False
+        On Error Resume Next
+        ClosePetDialog "updDone", updDoneScroll
+        Err.Clear
+        On Error GoTo 0
+    End Sub
+    ' 版本号比较：只按点分段比数字，段数不同按 0 补齐（1.3 与 1.3.0 算同一版）
+    Function UpdVerCmp(strA, strB)
+        Dim arrA, arrB, n, i, x, y
+        UpdVerCmp = 0
+        arrA = Split(strA, ".")
+        arrB = Split(strB, ".")
+        n = UBound(arrA)
+        If UBound(arrB) > n Then n = UBound(arrB)
+        For i = 0 To n
+            x = 0
+            y = 0
+            If i <= UBound(arrA) Then x = UpdVerNum(arrA(i))
+            If i <= UBound(arrB) Then y = UpdVerNum(arrB(i))
+            If x < y Then
+                UpdVerCmp = -1
+                Exit Function
+            End If
+            If x > y Then
+                UpdVerCmp = 1
+                Exit Function
+            End If
+        Next
+    End Function
+    Function UpdVerNum(strS)
+        UpdVerNum = 0
+        ' 标题偶尔写成 “## v1.3.9”：两个打包脚本的版本正则都吃这个 v，这里同样先去掉再转数字
+        If Len(strS) > 0 Then
+            If LCase(Left(strS, 1)) = "v" Then strS = Mid(strS, 2)
+        End If
+        If Not IsNumeric(strS) Then Exit Function
+        On Error Resume Next
+        UpdVerNum = CLng(strS)
+        If Err.Number <> 0 Then UpdVerNum = 0
+        Err.Clear
+        On Error GoTo 0
+    End Function
+    ' 标题里的版本号可能自带一个 v，弹窗里统一由调用方补 v，这里先把原来的去掉
+    Function UpdVerBare(strVer)
+        UpdVerBare = strVer
+        If Len(strVer) > 0 Then
+            If LCase(Left(strVer, 1)) = "v" Then UpdVerBare = Mid(strVer, 2)
+        End If
+    End Function
+    ' 更新说明是给 CHANGELOG.md 写的 Markdown：先转义 < > &（说明里的 <版本> 这类字容易被当标签吃掉）
+    Function UpdHtmlEscape(strText)
+        Dim strS
+        strS = Replace(strText, "&", "&amp;")
+        strS = Replace(strS, "<", "&lt;")
+        strS = Replace(strS, ">", "&gt;")
+        UpdHtmlEscape = strS
+    End Function
+    ' 行内只认两种最常用的 Markdown 写法：**加粗** 与 `代码`，其余按文本显示
+    Function UpdMdInline(strText)
+        Dim arrPart, i, strOut
+        arrPart = Split(strText, "**")
+        strOut = ""
+        For i = 0 To UBound(arrPart)
+            If i > 0 Then
+                If i Mod 2 = 1 Then
+                    strOut = strOut & "<b>"
+                Else
+                    strOut = strOut & "</b>"
+                End If
+            End If
+            strOut = strOut & UpdHtmlEscape(arrPart(i))
+        Next
+        arrPart = Split(strOut, "`")
+        strOut = ""
+        For i = 0 To UBound(arrPart)
+            If i > 0 Then
+                If i Mod 2 = 1 Then
+                    strOut = strOut & "<span class=""upd-done-code"">"
+                Else
+                    strOut = strOut & "</span>"
+                End If
+            End If
+            strOut = strOut & arrPart(i)
+        Next
+        UpdMdInline = strOut
+    End Function
+    ' 把 CHANGELOG.md 里比 strFrom 新的小节（文件按版本从新到旧排）拼成弹窗正文；
+    ' 读不到或没有更新的小节就返回空串，由调用方改说一句“看 CHANGELOG.md”
+    Function UpdNotesHtml(strFrom)
+        Dim fso, strPath, arrLine, i, strLine, strVer, strRest, strHtml, bList, bSec
+        UpdNotesHtml = ""
+        Set fso = CreateObject("Scripting.FileSystemObject")
+        strPath = UpdRootDir() & "\CHANGELOG.md"
+        If Not fso.FileExists(strPath) Then Exit Function
+        arrLine = Split(Replace(Replace(OcrReadFileSmart(strPath), vbCrLf, vbLf), vbCr, vbLf), vbLf)
+        strHtml = ""
+        bList = False
+        bSec = False
+        For i = 0 To UBound(arrLine)
+            strLine = Trim(arrLine(i))
+            If Left(strLine, 3) = "## " Then
+                ' 标题行就是一个版本小节；碰到不比升级前新的就收工，后面的更旧
+                strVer = UpdFirstVersion(strLine)
+                If strVer = "" Then Exit For
+                If UpdVerCmp(strVer, strFrom) <= 0 Then Exit For
+                If bList Then
+                    strHtml = strHtml & "</ul>"
+                    bList = False
+                End If
+                strRest = Trim(Mid(Trim(Mid(strLine, 3)), Len(strVer) + 1))
+                ' 标题里的日期写在括号里，弹窗里不用括号：v1.3.9 · 2026-11-30
+                If Left(strRest, 1) = "(" And Right(strRest, 1) = ")" Then
+                    strRest = Trim(Mid(strRest, 2, Len(strRest) - 2))
+                End If
+                strHtml = strHtml & "<div class=""upd-done-ver"">v" & UpdVerBare(strVer)
+                If strRest <> "" Then strHtml = strHtml & " · " & UpdHtmlEscape(strRest)
+                strHtml = strHtml & "</div>"
+                bSec = True
+            ElseIf bSec Then
+                If Left(strLine, 2) = "- " Then
+                    If Not bList Then
+                        strHtml = strHtml & "<ul class=""upd-done-list"">"
+                        bList = True
+                    End If
+                    strHtml = strHtml & "<li>" & UpdMdInline(Mid(strLine, 3)) & "</li>"
+                ElseIf strLine <> "" Then
+                    If bList Then
+                        strHtml = strHtml & "</ul>"
+                        bList = False
+                    End If
+                    If Left(strLine, 3) = "###" Then strLine = Trim(Mid(strLine, 4))
+                    strHtml = strHtml & "<div class=""upd-done-p"">" & UpdMdInline(strLine) & "</div>"
+                End If
+            End If
+        Next
+        If bList Then strHtml = strHtml & "</ul>"
+        UpdNotesHtml = strHtml
+    End Function
+    ' 更新成功后的弹窗：写明升到哪个版本、这次加/修了什么，替掉原来只说“已更新”的消息框。
+    ' 跨版本升级时把中间每一节都列出来，玩家一眼能看到自己错过了什么。
+    Sub UpdShowDone(strVer, lngFiles, strDetail)
+        Dim strNotes, strNote, objBody, lngMax, lngNeed
+        strNotes = UpdNotesHtml(updLocal)
+        If strNotes = "" Then
+            strNotes = "<div class=""upd-done-p"">这次没读到更新说明（CHANGELOG.md 里没有比升级前更新的小节），完整记录见工具箱目录下的 CHANGELOG.md。</div>"
+        End If
+        strNote = "本机数据（锁定角色、框选区域、宠环记录）都还在；题库已换成新版本的，旧题库备份在 app\data\ocr_tiku.prev.txt。"
+        If strDetail <> "" Then
+            ' 脚本回报的是英文前缀 “Could not replace: ”，窗里只留文件名与系统原因
+            If Left(strDetail, 18) = "Could not replace:" Then strDetail = Trim(Mid(strDetail, 19))
+            ' 脚本的报错都拿英文句号收尾，拼中文句号前先去掉，免得出现「access denied.。」
+            strDetail = UpdErrorText(strDetail)
+            If Right(strDetail, 1) = "." Then strDetail = Trim(Left(strDetail, Len(strDetail) - 1))
+            strNote = "下面这些文件被占用，这次没替换成：" & strDetail & "。关掉工具箱重新打开，再点一次“检查更新”就能补齐。"
+            UpdSetStatus "已更新到 v" & strVer & "，但有文件没能替换（重开工具箱后再点一次检查更新）", "#b33"
+        Else
+            UpdSetStatus "已更新到 v" & strVer & "，关闭重开生效", "#2e8b57"
+        End If
+        ' 盘上已经是新版本了，版本号跟着改成新的（重开后的页面读到的也是它）
+        updLocal = strVer
+        UpdShowVersionText strVer
+        On Error Resume Next
+        document.getElementById("updDoneTitle").innerText = "已更新到 v" & strVer
+        document.getElementById("updDoneLead").innerHTML = "共替换 " & lngFiles & " 个文件，关闭工具箱重新打开后生效。这一版加/修了什么："
+        document.getElementById("updDoneScroll").innerHTML = strNotes
+        document.getElementById("updDoneNote").innerText = strNote
+        ' 有文件没换成是问题，整行换成红字，扫一眼就知道要去重开补齐
+        If strDetail <> "" Then
+            document.getElementById("updDoneNote").style.color = "#b33"
+        Else
+            document.getElementById("updDoneNote").style.color = ""
+        End If
+        Set objBody = document.getElementById("updDoneScroll")
+        ' 先让正文按内容自然撑开量一次，再决定要不要限高（内容少时不留一大片空白）
+        objBody.style.height = ""
+        objBody.style.overflow = "hidden"
+        Err.Clear
+        On Error GoTo 0
+        updDoneShown = True
+        OpenPetDialog "updDone", updDoneScroll, True
+        On Error Resume Next
+        lngNeed = objBody.scrollHeight
+        Err.Clear
+        On Error GoTo 0
+        If lngNeed <= 0 Then Exit Sub
+        lngMax = document.body.clientHeight - 175
+        If lngMax > 340 Then lngMax = 340
+        If lngMax < 140 Then lngMax = 140
+        If lngNeed > lngMax Then
+            objBody.style.pixelHeight = lngMax
+            objBody.style.overflow = "auto"
+            ' 限高后整个弹窗矮了一截，重新摆一次居中
+            OpenPetDialog "updDone", updDoneScroll, True
+        Else
+            objBody.style.pixelHeight = lngNeed + 8
+        End If
+    End Sub
     Sub UpdApply(dic)
         Dim strStatus, strLocal, strRemote, strDetail, strAsk, lngFiles, strMsg, strSource, strWhere, strLink, strBody
         strStatus = ""
@@ -5810,19 +6033,9 @@
             Exit Sub
         End If
         If strStatus = "applied" Then
-            ' 自动更新成功后先关弹窗，把位置让给“更新完成”的提示
+            ' 自动更新成功后先关弹窗，把位置让给“更新完成”那个弹窗
             If updMode = "auto" Then UpdDlgClose
-            If strDetail <> "" Then
-                UpdSetStatus "已更新到 v" & strRemote & "，但有文件没能替换（重开工具箱后再点一次检查更新）", "#b33"
-                MsgBox "更新完成，但下面这些文件被占用没能替换：" & vbCrLf & vbCrLf & strDetail & vbCrLf & vbCrLf & _
-                    "关闭工具箱重新打开，再点一次“检查更新”就能补齐。", vbExclamation, "更新"
-            Else
-                UpdSetStatus "已更新到 v" & strRemote & "，关闭重开生效", "#2e8b57"
-                MsgBox "工具箱已更新到 v" & strRemote & "（共替换 " & lngFiles & " 个文件）。" & vbCrLf & vbCrLf & _
-                    "关闭工具箱再重新打开就生效了。" & vbCrLf & _
-                    "本机数据（锁定角色、框选区域、宠环记录）都还在；题库已换成新版本的，旧题库备份在 app\data\ocr_tiku.prev.txt。", _
-                    vbInformation, "更新完成"
-            End If
+            UpdShowDone strRemote, lngFiles, strDetail
             Exit Sub
         End If
         If strStatus = "latest" Then
@@ -7472,6 +7685,14 @@ function OcrUrlEncodeJs(s) { return encodeURIComponent(String(s)); }
         <div class="pet-cost-note">下载页（点链接用浏览器打开）：<a id="updLink" href="#" onclick="UpdDlgOpen" title="点击用默认浏览器打开分享页">—</a></div>
         <div id="updNote"></div>
         <div class="pet-cost-btns"><button class="sq-dialog-btn" id="btnUpdAuto" onclick="UpdDlgAuto">自动更新</button><button class="sq-dialog-btn" onclick="UpdDlgOpen">打开下载页</button><button class="sq-dialog-btn" onclick="UpdDlgClose">稍后再说</button></div>
+    </div>
+    <div id="updDoneOverlay" onclick="UpdDoneClose"></div>
+    <div id="updDoneDialog">
+        <div id="updDoneTitle"></div>
+        <div id="updDoneLead"></div>
+        <div id="updDoneScroll"></div>
+        <div id="updDoneNote"></div>
+        <div class="pet-cost-btns"><button class="sq-dialog-btn" onclick="UpdDoneClose">知道了</button></div>
     </div>
     <div id="sqOverlay" onclick="CloseSq"></div>
     <div id="sqDialog">
