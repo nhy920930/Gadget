@@ -272,6 +272,30 @@
     .input-bar .upd-line .pet-secondary-btn { margin-left: 10px; }
     .upd-msg { height: 20px; line-height: 20px; margin-top: 6px; text-align: center; font-size: 13px; }
     .upd-msg .tip { margin-left: 0; }
+    /* 维护公告：上面一行是开关（立即刷新 / 自动刷新 / 间隔），第二行放命中后的公告标题或一句说明，
+       第三行是折叠起来的历史公告；结果行固定高度，命中前显示说明、命中后换成标题，不会把下面的模块顶来顶去 */
+    .input-bar.mnt-bar { text-align: center; }
+    .input-bar .mnt-line { text-align: center; white-space: nowrap; }
+    .input-bar .mnt-line .pet-secondary-btn { margin-left: 10px; }
+    .input-bar .mnt-line select { width: auto; height: 24px; padding: 0 2px; margin-left: 8px; font-size: 13px; }
+    .input-bar .mnt-min { width: 46px; height: 24px; padding: 0 4px; margin-left: 4px; font-size: 13px; text-align: center; }
+    .mnt-msg { height: 20px; line-height: 20px; margin-top: 6px; text-align: center; font-size: 13px; }
+    .mnt-msg .tip { margin-left: 0; }
+    #mntLink { font-weight: bold; color: #2f6fd0; text-decoration: underline; cursor: pointer; }
+    #mntStatus.hit { font-weight: bold; color: #b3261e; }
+    body.dark #mntLink { color: #6fa8f5; }
+    body.dark #mntStatus.hit { color: #f0a050; }
+    /* 历史公告折叠区：标题行跟上面两行一样居中，展开后左对齐逐条列（一条一行，太长就省略）
+       默认收着——第二行只亮本周那条，往期点了才展开 */
+    .mnt-hist { margin-top: 4px; text-align: center; font-size: 12px; }
+    .mnt-hist-line { line-height: 20px; }
+    .mnt-hist-line .mnt-hist-label { color: #666666; margin-right: 4px; }
+    .mnt-hist-body { padding: 2px 0 0 18px; text-align: left; }
+    .mnt-hist-item { line-height: 21px; white-space: nowrap; overflow: hidden; }
+    .mnt-hist-item a { color: #2f6fd0; cursor: pointer; text-decoration: none; }
+    .mnt-hist-item a:hover { text-decoration: underline; }
+    body.dark .mnt-hist-line .mnt-hist-label { color: #999999; }
+    body.dark .mnt-hist-item a { color: #6fa8f5; }
     .history-header { margin-top: 14px; font-weight: bold; font-size: 14px; color: #3d444d; padding-bottom: 6px; }
     .history-table td.hist-time { text-align: center; white-space: nowrap; font-size: 12px; color: #70787f; }
     .history-table td.hist-info { text-align: left; font-size: 13px; }
@@ -4445,6 +4469,11 @@
         Array("神器任务·合", 35) _
     )
     sqCurrentIdx = -1
+    ' 攻略弹窗被维护公告复用：sqMode 标明现在是谁在用（"guide" 攻略 / "news" 公告），
+    ' sqBrowserUrl 是“在浏览器中打开”要跳的地址——两条路径共用一个 iframe 弹窗，不各做一套
+    Dim sqMode, sqBrowserUrl
+    sqMode = ""
+    sqBrowserUrl = ""
     Dim sqHttp, sqFetchIdx, sqCache
     Set sqCache = CreateObject("Scripting.Dictionary")
     sqFetchIdx = -1
@@ -4482,7 +4511,10 @@
     Sub ShowShenqi(idx)
         sqCurrentIdx = CInt(idx)
         sqFetchIdx = sqCurrentIdx
+        sqMode = "guide"
+        sqBrowserUrl = arrShenqi(sqCurrentIdx)(1)
         document.getElementById("sqDialogTitle").innerText = arrShenqi(sqCurrentIdx)(0)
+        SqPaintShare False
         ' 弹窗打开期间禁用主界面滚动条（防止背景滚动带动视野），关闭弹窗时恢复
         sqSavedScrollTop = document.body.scrollTop
         document.body.style.overflow = "hidden"
@@ -4741,7 +4773,7 @@
     End Sub
     Sub Window_OnResize
         PinTopButtons
-        If sqCurrentIdx >= 0 Then PositionSqDialog
+        If sqMode <> "" Then PositionSqDialog
         ' 历史弹窗开着时跟着主窗口重新算尺寸与位置（与攻略弹窗同规则）
         If document.getElementById("petHistDialog").style.display = "block" Then PositionPetHistDlg
         ' 窗口宽度变化后按新宽度重画捉鬼地图（折叠中会自动跳过）
@@ -4878,12 +4910,65 @@
         document.body.style.overflow = ""
         document.body.scrollTop = sqSavedScrollTop
         sqCurrentIdx = -1
+        sqMode = ""
+        sqBrowserUrl = ""
+        SqPaintShare False
     End Sub
+    ' “在浏览器中打开”：攻略与公告共用，跳到 sqBrowserUrl（公告地址由维护公告模块填）
     Sub OpenSqBrowser
-        Dim objShell
-        If sqCurrentIdx < 0 Then Exit Sub
-        Set objShell = CreateObject("WScript.Shell")
-        objShell.Run "explorer.exe " & arrShenqi(sqCurrentIdx)(1), 1, False
+        If sqBrowserUrl = "" Then Exit Sub
+        On Error Resume Next
+        CreateObject("WScript.Shell").Run "explorer.exe " & sqBrowserUrl, 1, False
+        Err.Clear
+        On Error GoTo 0
+    End Sub
+    ' 分享按钮只给公告弹窗用（攻略链接自己从地址栏拿，不给攻略加），顺手把按钮文字复位；
+    ' 长图按钮在生成期间保持“生成中…”，关掉弹窗再开也不会错乱
+    Sub SqPaintShare(bOn)
+        Dim objLink, objShot
+        On Error Resume Next
+        Set objLink = document.getElementById("btnSqShare")
+        Set objShot = document.getElementById("btnSqShot")
+        objLink.innerText = "📋 复制链接"
+        If mntShotBusy Then
+            objShot.innerText = "生成中…"
+            objShot.disabled = True
+        Else
+            objShot.innerText = "🖼 复制长图"
+            objShot.disabled = False
+        End If
+        If bOn Then
+            objLink.style.display = ""
+            objShot.style.display = ""
+        Else
+            objLink.style.display = "none"
+            objShot.style.display = "none"
+        End If
+        Err.Clear
+        On Error GoTo 0
+    End Sub
+    ' “复制链接”：把当前这条的地址放进剪贴板，贴给朋友就能直接打开；按钮文字临时改成“已复制”再复原
+    Sub SqShareLink
+        Dim bOk
+        If sqBrowserUrl = "" Then Exit Sub
+        bOk = False
+        On Error Resume Next
+        bOk = window.clipboardData.setData("Text", sqBrowserUrl)
+        If Err.Number <> 0 Then bOk = False
+        Err.Clear
+        On Error GoTo 0
+        If bOk Then
+            document.getElementById("btnSqShare").innerText = "✓ 已复制"
+            window.setTimeout "SqShareReset", 2000
+        Else
+            MsgBox "复制失败，可以点“在浏览器中打开”再从地址栏复制。", vbExclamation, "分享"
+        End If
+    End Sub
+    Sub SqShareReset
+        On Error Resume Next
+        document.getElementById("btnSqShare").innerText = "📋 复制链接"
+        Err.Clear
+        On Error GoTo 0
     End Sub
     ' ===================== 答题 OCR 识别（科举/副本） =====================
     ' 桌面端专用：调 ocr\ocr_answer.ps1 截取游戏窗口 → Windows 内置 OCR → 与本地题库模糊匹配
@@ -6176,6 +6261,907 @@
             "要现在打开分享页吗？"
         If MsgBox(strAsk, vbYesNo + vbExclamation, "更新失败") = vbYes Then UpdOpenLink strLink
     End Sub
+    ' ===================== 维护公告（官网每周维护公告） =====================
+    ' 官网每周二停机维护，公告一般前一天（周一）晚上放出：列表标题里的日期是“维护当天”，后面的 span 才是发布时间。
+    ' 模块定时抓 https://mhxy.163.com/news/update/ 列表，最新一条的维护日期到了“下一个周二”才算这周的公告出了；
+    ' 出了就在第二行亮出本周那条的链接，往期（最多凑满 5 次）收在第三行的折叠区里，点哪条都是同一个弹窗看正文。
+    ' 全程在 HTA 内完成（MSXML2.XMLHTTP 不受浏览器跨域限制），不起进程、不落临时文件。
+    Dim MntListUrl, MntUa
+    MntListUrl = "https://mhxy.163.com/news/update/"
+    MntUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    ' mntAutoOn 自动刷新开关；mntEveryMin 刷新间隔（分钟）；mntBusy 正在查列表；mntTickTimer 15 秒心跳
+    Dim mntAutoOn, mntEveryMin, mntBusy, mntTickTimer
+    ' 两个请求各带一个 done 标记：20 秒看门狗靠它判断该不该收尾
+    Dim mntListHttp, mntArtHttp, mntListDone, mntArtDone
+    ' mntQueried 查过没有；mntLastAt 上次查完的时刻；mntNextAt 下次该查的时刻；mntErrText 上次失败原因
+    Dim mntQueried, mntLastAt, mntNextAt, mntErrText
+    ' 列表结论：mntHit 目标周二的公告出了没有；mntUrl/mntTitle/mntDate 命中那条；mntTarget 下一个周二；mntRecent 列表里最新一条
+    ' mntHist 最近 5 次里除开正在显示那条的其余几条（折叠区）；mntHistOpen 折叠区是否展开
+    Dim mntHit, mntItems, mntUrl, mntTitle, mntDate, mntTarget, mntRecent, mntHist, mntHistOpen
+    ' 弹窗里正在看的那一条：主界面亮的是「本周那条」，点历史链接不能把主界面两行改掉
+    Dim mntViewUrl, mntViewTitle, mntViewDate
+    ' 正文缓存：同一链接只下载一次（来回点同一期不再联网）
+    Dim mntArtUrl, mntArtBody, mntArtTitle, mntArtPub
+    ' 长图分享：mntShotBusy 正在生成中；mntShotTry 轮询次数；其余三个是 %TEMP% 下的临时文件
+    Dim mntShotBusy, mntShotTry, mntShotHtml, mntShotPng, mntShotOut
+    mntAutoOn = False
+    mntEveryMin = 10
+    mntBusy = False
+    mntTickTimer = 0
+    mntListDone = False
+    mntArtDone = False
+    mntQueried = False
+    mntHit = False
+    mntItems = Array()
+    mntUrl = ""
+    mntTitle = ""
+    mntDate = ""
+    mntTarget = ""
+    mntRecent = ""
+    mntHist = Array()
+    mntHistOpen = False
+    mntErrText = ""
+    mntViewUrl = ""
+    mntViewTitle = ""
+    mntViewDate = ""
+    mntArtUrl = ""
+    mntArtBody = ""
+    mntArtTitle = ""
+    mntArtPub = ""
+    mntShotBusy = False
+    mntShotTry = 0
+    mntShotHtml = ""
+    mntShotPng = ""
+    mntShotOut = ""
+    mntLastAt = Now
+    mntNextAt = Now
+    Function MntCfgFile
+        MntCfgFile = OcrDataDir() & "\maint_news.txt"
+    End Function
+    ' 配置就两行（auto=1 / min=10），读不到按默认走：不自动刷新、10 分钟一次
+    Sub MntLoadCfg
+        Dim fso, strText, arrLine, i, arr, strKey, strVal
+        mntAutoOn = False
+        mntEveryMin = 10
+        Set fso = CreateObject("Scripting.FileSystemObject")
+        If fso.FileExists(MntCfgFile()) Then
+            strText = OcrReadFileSmart(MntCfgFile())
+            arrLine = Split(Replace(Replace(strText, vbCrLf, vbLf), vbCr, vbLf), vbLf)
+            For i = 0 To UBound(arrLine)
+                arr = Split(arrLine(i), "=")
+                If UBound(arr) >= 1 Then
+                    strKey = LCase(Trim(arr(0)))
+                    strVal = Trim(arr(1))
+                    If strKey = "auto" Then
+                        If strVal = "1" Then mntAutoOn = True
+                    ElseIf strKey = "min" Then
+                        mntEveryMin = MntClampMin(strVal)
+                    End If
+                End If
+            Next
+        End If
+        ' 开窗后第一次自动查由 MntAutoFirst 触发，这里先把“下次该查”推到一整个间隔之后，免得开窗就连发两次
+        mntNextAt = DateAdd("n", mntEveryMin, Now)
+    End Sub
+    Sub MntSaveCfg
+        Dim strAuto
+        strAuto = "0"
+        If mntAutoOn Then strAuto = "1"
+        OcrEnsureData
+        On Error Resume Next
+        OcrWriteText MntCfgFile(), "auto=" & strAuto & vbCrLf & "min=" & mntEveryMin & vbCrLf
+        Err.Clear
+        On Error GoTo 0
+    End Sub
+    ' 间隔只认 1~1440 分钟；不是数字就退回默认的 10
+    Function MntClampMin(v)
+        Dim n
+        MntClampMin = 10
+        If Not IsNumeric(v) Then Exit Function
+        On Error Resume Next
+        n = CLng(v)
+        Err.Clear
+        On Error GoTo 0
+        If n < 1 Then n = 1
+        If n > 1440 Then n = 1440
+        MntClampMin = n
+    End Function
+    ' 把存下来的配置画到控件上：预设值直接选中；别的值算自定义，选中“自定义”并打开输入框
+    Sub MntPaintCfg
+        Dim arrPreset, i, bFound, objSel, objTxt, objAuto
+        arrPreset = Array(2, 5, 10, 15, 30, 45, 60)
+        bFound = False
+        For i = 0 To UBound(arrPreset)
+            If arrPreset(i) = mntEveryMin Then bFound = True
+        Next
+        On Error Resume Next
+        Set objAuto = document.getElementById("chkMntAuto")
+        objAuto.checked = mntAutoOn
+        Set objSel = document.getElementById("selMntEvery")
+        Set objTxt = document.getElementById("txtMntMin")
+        ' 不是自定义就整条输入框收起来：一个空着的禁用框看着像没画完
+        If bFound Then
+            objSel.value = CStr(mntEveryMin)
+            objTxt.value = ""
+            objTxt.disabled = True
+            objTxt.style.display = "none"
+        Else
+            objSel.value = "custom"
+            objTxt.value = CStr(mntEveryMin)
+            objTxt.disabled = False
+            objTxt.style.display = ""
+        End If
+        Err.Clear
+        On Error GoTo 0
+    End Sub
+    ' 状态行第一行只放结论（命中用红字），第二行放本周公告链接或一句等待提示，第三行是折叠的历史公告。
+    ' 各块位置固定，“正在查 / 已出 / 还没出 / 失败”之间切换时下面的模块不会跟着跳。
+    Sub MntPaintStatus(strBusyText)
+        Dim strMain, strColor, bShowLink, strHint, obj
+        strMain = ""
+        strColor = ""
+        bShowLink = False
+        strHint = ""
+        If strBusyText <> "" Then
+            strMain = strBusyText
+        ElseIf mntErrText <> "" Then
+            strMain = "查询失败：" & mntErrText & "（" & MntHm(mntLastAt) & "）"
+            strColor = "#b33"
+        ElseIf Not mntQueried Then
+            strMain = "点「立即刷新」查一次"
+        ElseIf mntHit Then
+            strMain = MntDateCn(mntDate) & "公告已出 · " & MntHm(mntLastAt) & " 刷新"
+            bShowLink = True
+        Else
+            strMain = MntDateCn(mntTarget) & "公告还没出 · 最新 " & MntDateShort(mntRecent) & " · " & MntHm(mntLastAt) & " 刷新"
+            strHint = "官网每周二停机维护，公告一般在周一放出，勾上「自动刷新」就不用盯着"
+        End If
+        On Error Resume Next
+        Set obj = document.getElementById("mntStatus")
+        obj.innerText = strMain
+        obj.style.color = strColor
+        If bShowLink Then obj.className = "tip hit" Else obj.className = "tip"
+        document.getElementById("btnMntCheck").disabled = mntBusy
+        Set obj = document.getElementById("mntLink")
+        If bShowLink Then
+            obj.innerText = mntTitle
+            obj.title = mntUrl & "（点开看正文）"
+            obj.style.display = "inline"
+        Else
+            obj.style.display = "none"
+        End If
+        document.getElementById("mntHint").innerText = strHint
+        Err.Clear
+        On Error GoTo 0
+        ' 历史（折叠区）每次也跟着重画：没查过 / 失败时整块收起来，查到了才出第三行
+        MntPaintHist
+    End Sub
+    ' 折叠区：最近 5 次里除了本周那条，其余全部收在这里（默认收起，点标题行展开）
+    Sub MntPaintHist
+        Dim i, n, strHtml, obj
+        n = UBound(mntHist)
+        On Error Resume Next
+        Set obj = document.getElementById("mntHistBox")
+        If n < 0 Or Not mntQueried Or mntErrText <> "" Then
+            obj.innerHTML = ""
+            obj.style.display = "none"
+        Else
+            strHtml = "<div class=""mnt-hist-line"" onclick=""MntToggleHist""><span class=""mnt-hist-label"">📜 往期公告（" & (n + 1) & "）</span><span class=""sq-toggle"" id=""mntHistHint""></span></div>"
+            strHtml = strHtml & "<div class=""mnt-hist-body"" id=""mntHistBody"">"
+            For i = 0 To n
+                strHtml = strHtml & "<div class=""mnt-hist-item""><a onclick=""MntOpenHist " & i & """ title=""点开看正文"">" & MntDateCn(mntHist(i)(0)) & " · " & MntSafe(mntHist(i)(1)) & "</a></div>"
+            Next
+            strHtml = strHtml & "</div>"
+            obj.innerHTML = strHtml
+            obj.style.display = "block"
+            ' 重画后回到原来的展开/收起状态，不跟着刷新跳回去
+            SetSectionVisible "mntHistBody", "mntHistHint", mntHistOpen
+        End If
+        Err.Clear
+        On Error GoTo 0
+    End Sub
+    Sub MntToggleHist
+        Dim objBody
+        On Error Resume Next
+        Set objBody = document.getElementById("mntHistBody")
+        If objBody Is Nothing Then Exit Sub
+        mntHistOpen = Not mntHistOpen
+        SetSectionVisible "mntHistBody", "mntHistHint", mntHistOpen
+        Err.Clear
+        On Error GoTo 0
+    End Sub
+    ' ===== 交互：立即刷新 / 自动刷新开关 / 间隔 =====
+    Sub MntCheck
+        MntRefresh
+    End Sub
+    ' 勾选/取消自动刷新：改动立刻落盘；勾上时顺手查一次，不然得等一个间隔才看得出效果
+    Sub MntAutoToggle
+        On Error Resume Next
+        mntAutoOn = document.getElementById("chkMntAuto").checked
+        Err.Clear
+        On Error GoTo 0
+        MntSaveCfg
+        If mntAutoOn Then
+            mntNextAt = DateAdd("n", mntEveryMin, Now)
+            If Not mntBusy Then window.setTimeout "MntFirstCheck", 300
+        End If
+        MntPaintStatus ""
+    End Sub
+    Sub MntFirstCheck
+        If mntAutoOn And Not mntBusy Then MntRefresh
+    End Sub
+    ' 下拉框选间隔：选“自定义”就打开输入框并聚焦，其余按选中的分钟数立即生效
+    Sub MntEveryChange
+        Dim strV
+        On Error Resume Next
+        strV = document.getElementById("selMntEvery").value
+        Err.Clear
+        On Error GoTo 0
+        If strV = "custom" Then
+            MntEnableMin True
+            Exit Sub
+        End If
+        mntEveryMin = MntClampMin(strV)
+        MntSaveCfg
+        ' 从“自定义”换回预设值时把录入框收起来：只有选“自定义”才该看到那个框
+        MntEnableMin False
+        mntNextAt = DateAdd("n", mntEveryMin, Now)
+        MntPaintStatus ""
+    End Sub
+    Sub MntEnableMin(bOn)
+        Dim objTxt
+        On Error Resume Next
+        Set objTxt = document.getElementById("txtMntMin")
+        objTxt.disabled = Not bOn
+        If bOn Then objTxt.style.display = "" Else objTxt.style.display = "none"
+        If bOn Then
+            ' 空着就把当前值填进去，让玩家在原来的数上改，不用重新敲一遍
+            If Trim(objTxt.value) = "" Then objTxt.value = CStr(mntEveryMin)
+            objTxt.focus
+        End If
+        Err.Clear
+        On Error GoTo 0
+    End Sub
+    ' 自定义间隔：回车生效（失焦不提交，免得手滑打个字就把刷新频率改了）
+    Sub MntMinKey
+        If window.event.keyCode <> 13 Then Exit Sub
+        window.event.returnValue = False
+        MntMinCommit
+    End Sub
+    Sub MntMinCommit
+        Dim objTxt, strV
+        On Error Resume Next
+        Set objTxt = document.getElementById("txtMntMin")
+        strV = Trim(objTxt.value)
+        Err.Clear
+        On Error GoTo 0
+        If strV = "" Or Not IsNumeric(strV) Then
+            ' 填的不是数字就当没填：把控件刷回实际生效的值，别留个空框让人以为改了
+            MntPaintCfg
+            Exit Sub
+        End If
+        mntEveryMin = MntClampMin(strV)
+        MntSaveCfg
+        mntNextAt = DateAdd("n", mntEveryMin, Now)
+        MntPaintCfg
+        MntPaintStatus ""
+    End Sub
+    ' ===== 抓取 =====
+    ' 查一次列表：同一时刻只留一个请求（旧的先 abort），20 秒没回来交给看门狗收尾
+    Sub MntRefresh
+        If mntBusy Then Exit Sub
+        mntBusy = True
+        mntListDone = False
+        MntPaintStatus "正在查询维护公告…"
+        On Error Resume Next
+        If IsObject(mntListHttp) Then mntListHttp.abort
+        Set mntListHttp = CreateObject("MSXML2.XMLHTTP.6.0")
+        If Err.Number <> 0 Then
+            Err.Clear
+            On Error GoTo 0
+            MntRefreshFail "本机发不出网络请求（XMLHTTP 不可用）"
+            Exit Sub
+        End If
+        mntListHttp.onreadystatechange = GetRef("MntListChanged")
+        mntListHttp.open "GET", MntListUrl, True
+        mntListHttp.setRequestHeader "User-Agent", MntUa
+        ' 官网走 CDN，带上这行才拿得到最新一版列表（否则可能读到几小时前的缓存）
+        mntListHttp.setRequestHeader "Cache-Control", "no-cache"
+        mntListHttp.send
+        If Err.Number <> 0 Then
+            Err.Clear
+            On Error GoTo 0
+            MntRefreshFail "请求官网时出错"
+            Exit Sub
+        End If
+        Err.Clear
+        On Error GoTo 0
+        window.setTimeout "MntListWatchdog", 20000
+    End Sub
+    ' 20 秒还没回来就当超时：主动 abort，别让状态行永远停在“正在查询”
+    Sub MntListWatchdog
+        If Not mntBusy Then Exit Sub
+        If mntListDone Then Exit Sub
+        On Error Resume Next
+        If IsObject(mntListHttp) Then mntListHttp.abort
+        Err.Clear
+        On Error GoTo 0
+        MntRefreshFail "查询超时（20 秒没有响应）"
+    End Sub
+    ' 失败也把“下次该查”往后推一个间隔：网络抖一下就停摆没意义
+    Sub MntRefreshFail(strMsg)
+        mntBusy = False
+        mntQueried = True
+        mntLastAt = Now
+        mntNextAt = DateAdd("n", mntEveryMin, Now)
+        mntErrText = strMsg
+        MntPaintStatus ""
+    End Sub
+    Sub MntListChanged
+        Dim lngStatus, strHtml
+        On Error Resume Next
+        If Not IsObject(mntListHttp) Then Exit Sub
+        If mntListHttp.readyState <> 4 Then Exit Sub
+        If mntListDone Then Exit Sub
+        mntListDone = True
+        lngStatus = mntListHttp.status
+        Err.Clear
+        If lngStatus <> 200 Then
+            MntRefreshFail "官网返回 " & lngStatus
+            Exit Sub
+        End If
+        strHtml = MntDecode(mntListHttp.responseBody)
+        Err.Clear
+        If Len(strHtml) < 500 Then
+            MntRefreshFail "列表页内容不完整"
+            Exit Sub
+        End If
+        If Not MntParseList(strHtml) Then
+            MntRefreshFail "列表页里没找到公告条目"
+            Exit Sub
+        End If
+        mntBusy = False
+        mntQueried = True
+        mntLastAt = Now
+        mntNextAt = DateAdd("n", mntEveryMin, Now)
+        mntErrText = ""
+        MntPaintStatus ""
+        On Error GoTo 0
+    End Sub
+    ' 15 秒心跳：只在开了自动刷新、没在查、且到了下次该查的时刻才发请求
+    Sub MntTick
+        If Not mntAutoOn Then Exit Sub
+        If mntBusy Then Exit Sub
+        If Now < mntNextAt Then Exit Sub
+        MntRefresh
+    End Sub
+    ' 官网是 UTF-8：responseText 会按系统 ANSI 解成乱码，必须自己按字节解
+    Function MntDecode(varBody)
+        Dim stm
+        MntDecode = ""
+        On Error Resume Next
+        Set stm = CreateObject("ADODB.Stream")
+        stm.Type = 1
+        stm.Open
+        stm.Write varBody
+        stm.Position = 0
+        stm.Type = 2
+        stm.Charset = "utf-8"
+        MntDecode = stm.ReadText
+        stm.Close
+        Err.Clear
+        On Error GoTo 0
+    End Function
+    ' ===== 解析列表 =====
+    ' 每条 a.newitem 里 div.tit 是“标题 + 发布时间”，标题里的“N年N月N日”才是维护日期
+    Function MntParseList(strHtml)
+        Dim re, m, i, n, strItem, strHref, strTit, strPub, strDate
+        Dim arrItems()
+        MntParseList = False
+        mntItems = Array()
+        Set re = New RegExp
+        re.IgnoreCase = True
+        re.Global = True
+        re.Pattern = "<a\b[^>]*class\s*=\s*[""']newitem[""'][^>]*>[\s\S]*?</a>"
+        Set m = re.Execute(strHtml)
+        If m.Count = 0 Then Exit Function
+        n = 0
+        ReDim arrItems(9)
+        For i = 0 To m.Count - 1
+            If n >= 20 Then Exit For
+            strItem = m(i).Value
+            strHref = MntAttr(strItem, "href")
+            If InStr(1, strHref, "/news/update/", vbTextCompare) > 0 Then
+                strTit = MntBlock(strItem, "tit")
+                strDate = MntTitleDate(strTit)
+                If strDate <> "" Then
+                    strPub = MntClean(MntTagText(strItem, "span"))
+                    If n > UBound(arrItems) Then ReDim Preserve arrItems(n + 9)
+                    arrItems(n) = Array(strDate, MntTitText(strTit), strHref, strPub)
+                    n = n + 1
+                End If
+            End If
+        Next
+        If n = 0 Then Exit Function
+        ReDim Preserve arrItems(n - 1)
+        mntItems = arrItems
+        MntPickTarget
+        MntParseList = True
+    End Function
+    ' 命中判定：列表里维护日期 ≥ 下一个周二的公告出了就算命中（节假日停更时自然是没命中）。
+    ' 顺带把折叠区要用的往期攒出来：按维护日期去重、总共最多 5 次，正在显示那条不占名额
+    Sub MntPickTarget
+        Dim i, strD, strBest, n, nSeen, strLast, arrHist()
+        mntTarget = MntNextTuesday()
+        mntHit = False
+        mntUrl = ""
+        mntTitle = ""
+        mntDate = ""
+        mntRecent = ""
+        strBest = ""
+        For i = 0 To UBound(mntItems)
+            strD = mntItems(i)(0)
+            If strD > mntRecent Then mntRecent = strD
+            If strD >= mntTarget Then
+                ' 列表是按时间倒序的，这里仍取日期最大的一条，官网顺序变了也不会挑错
+                If strD > strBest Then
+                    strBest = strD
+                    mntHit = True
+                    mntDate = strD
+                    mntTitle = mntItems(i)(1)
+                    mntUrl = mntItems(i)(2)
+                End If
+            End If
+        Next
+        mntHist = Array()
+        n = 0
+        nSeen = 0
+        strLast = ""
+        ReDim arrHist(4)
+        For i = 0 To UBound(mntItems)
+            strD = mntItems(i)(0)
+            ' 同一天可能挂着好几条（不同服/多个公告），折叠区只按维护日期算“一次”
+            If strD <> strLast Then
+                If nSeen >= 5 Then Exit For
+                nSeen = nSeen + 1
+                strLast = strD
+                If strD <> mntDate Then
+                    arrHist(n) = mntItems(i)
+                    n = n + 1
+                End If
+            End If
+        Next
+        If n > 0 Then
+            ReDim Preserve arrHist(n - 1)
+            mntHist = arrHist
+        End If
+    End Sub
+    ' 取 <div class="xxx">…</div> 的内部 HTML（这些块里没有嵌套 div，非贪婪够用）
+    Function MntBlock(strHtml, strClass)
+        Dim re, m
+        MntBlock = ""
+        Set re = New RegExp
+        re.IgnoreCase = True
+        re.Global = False
+        re.Pattern = "<div\b[^>]*class\s*=\s*[""'][^""']*\b" & strClass & "\b[^""']*[""'][^>]*>([\s\S]*?)</div>"
+        Set m = re.Execute(strHtml)
+        If m.Count > 0 Then MntBlock = m(0).SubMatches(0)
+    End Function
+    ' 标题里尾随的 <span>发布时间</span> 不要，剩下的才是公告名
+    Function MntTitText(strTitHtml)
+        Dim re
+        Set re = New RegExp
+        re.IgnoreCase = True
+        re.Global = True
+        re.Pattern = "<span\b[\s\S]*?</span>"
+        MntTitText = MntClean(re.Replace(strTitHtml, ""))
+    End Function
+    Function MntTagText(strHtml, strTag)
+        Dim re, m
+        MntTagText = ""
+        Set re = New RegExp
+        re.IgnoreCase = True
+        re.Global = False
+        re.Pattern = "<" & strTag & "\b[^>]*>([\s\S]*?)</" & strTag & ">"
+        Set m = re.Execute(strHtml)
+        If m.Count > 0 Then MntTagText = m(0).SubMatches(0)
+    End Function
+    Function MntAttr(strTag, strName)
+        Dim re, m
+        MntAttr = ""
+        Set re = New RegExp
+        re.IgnoreCase = True
+        re.Global = False
+        re.Pattern = "\b" & strName & "\s*=\s*[""']([^""']*)[""']"
+        Set m = re.Execute(strTag)
+        If m.Count > 0 Then MntAttr = Trim(m(0).SubMatches(0))
+    End Function
+    ' 标题里的“2026年12月1日”是维护日期（比发布时间晚一天），转成 yyyy-mm-dd 便于比较与显示
+    Function MntTitleDate(strTitle)
+        Dim re, m
+        MntTitleDate = ""
+        Set re = New RegExp
+        re.IgnoreCase = False
+        re.Global = False
+        re.Pattern = "(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日"
+        Set m = re.Execute(strTitle)
+        If m.Count = 0 Then Exit Function
+        MntTitleDate = m(0).SubMatches(0) & "-" & Pad2(CInt(m(0).SubMatches(1))) & "-" & Pad2(CInt(m(0).SubMatches(2)))
+    End Function
+    ' ===== 日期换算 =====
+    Function MntIso(d)
+        MntIso = Year(d) & "-" & Pad2(Month(d)) & "-" & Pad2(Day(d))
+    End Function
+    ' 下一个周二（今天周二就算今天）：公告前一天周一放出，标题里的日期是维护当天
+    Function MntNextTuesday
+        MntNextTuesday = MntIso(DateAdd("d", 2 - Weekday(Date, vbMonday), Date))
+    End Function
+    ' yyyy-mm-dd → 12月1日（周二）
+    Function MntDateCn(strDate)
+        Dim d
+        MntDateCn = strDate
+        On Error Resume Next
+        d = DateSerial(CInt(Left(strDate, 4)), CInt(Mid(strDate, 6, 2)), CInt(Mid(strDate, 9, 2)))
+        If Err.Number <> 0 Then
+            Err.Clear
+            On Error GoTo 0
+            Exit Function
+        End If
+        On Error GoTo 0
+        MntDateCn = Month(d) & "月" & Day(d) & "日（周" & MntWeekCn(d) & "）"
+    End Function
+    ' yyyy-mm-dd → 11月24日（不带星期，用在“最新”这类短位）
+    Function MntDateShort(strDate)
+        Dim d
+        MntDateShort = strDate
+        On Error Resume Next
+        d = DateSerial(CInt(Left(strDate, 4)), CInt(Mid(strDate, 6, 2)), CInt(Mid(strDate, 9, 2)))
+        If Err.Number <> 0 Then
+            Err.Clear
+            On Error GoTo 0
+            Exit Function
+        End If
+        On Error GoTo 0
+        MntDateShort = Month(d) & "月" & Day(d) & "日"
+    End Function
+    Function MntWeekCn(d)
+        MntWeekCn = Mid("一二三四五六日", Weekday(d, vbMonday), 1)
+    End Function
+    Function MntHm(d)
+        MntHm = Pad2(Hour(d)) & ":" & Pad2(Minute(d))
+    End Function
+    ' ===== 公告正文（复用攻略弹窗） =====
+    ' 点本周那条：在攻略弹窗里打开正文（同一个 iframe 管道，“在浏览器中打开”跟着换成公告地址）
+    Sub MntOpenNews
+        MntOpenOne mntUrl, mntTitle, mntDate
+    End Sub
+    ' 点折叠区里的往期公告：还是这个弹窗，但不改动第二行亮着的那条
+    Sub MntOpenHist(n)
+        If n < 0 Or n > UBound(mntHist) Then Exit Sub
+        MntOpenOne mntHist(n)(2), mntHist(n)(1), mntHist(n)(0)
+    End Sub
+    Sub MntOpenOne(strUrl, strTitle, strDate)
+        If strUrl = "" Then Exit Sub
+        mntViewUrl = strUrl
+        mntViewTitle = strTitle
+        mntViewDate = strDate
+        MntShowArticle
+    End Sub
+    Sub MntShowArticle
+        If mntViewUrl = "" Then Exit Sub
+        ' 弹窗整体复用攻略那个：sqMode 换成 news 后，“在浏览器中打开”与关窗清理都跟着切换
+        sqMode = "news"
+        sqCurrentIdx = -1
+        sqFetchIdx = -1
+        sqBrowserUrl = mntViewUrl
+        On Error Resume Next
+        document.getElementById("sqDialogTitle").innerText = "维护公告 · " & MntDateCn(mntViewDate)
+        Err.Clear
+        On Error GoTo 0
+        SqPaintShare True
+        ' 弹窗打开期间禁用主界面滚动条（与攻略弹窗同规则），关闭时恢复
+        sqSavedScrollTop = document.body.scrollTop
+        document.body.style.overflow = "hidden"
+        document.body.scrollTop = sqSavedScrollTop
+        PositionSqDialog
+        document.getElementById("sqOverlay").style.display = "block"
+        document.getElementById("sqDialog").style.display = "block"
+        If mntArtUrl = mntViewUrl And mntArtBody <> "" Then
+            MntWriteSq
+        Else
+            WriteSqFrame SqNoticePage("公告加载中，请稍候……")
+            MntFetchArticle
+        End If
+    End Sub
+    ' 正文写进 iframe：缓存命中与下载完成都走这里，弹窗尺寸与位置不用重算
+    Sub MntWriteSq
+        WriteSqFrame MntArticlePage()
+    End Sub
+    Sub MntFetchArticle
+        mntArtDone = False
+        On Error Resume Next
+        If IsObject(mntArtHttp) Then mntArtHttp.abort
+        Set mntArtHttp = CreateObject("MSXML2.XMLHTTP.6.0")
+        If Err.Number = 0 Then
+            mntArtHttp.onreadystatechange = GetRef("MntArtChanged")
+            mntArtHttp.open "GET", mntViewUrl, True
+            mntArtHttp.setRequestHeader "User-Agent", MntUa
+            mntArtHttp.send
+        End If
+        If Err.Number <> 0 Then
+            Err.Clear
+            On Error GoTo 0
+            MntAfterFail "公告正文获取失败（网络异常），请点上方“在浏览器中打开”查看。"
+            Exit Sub
+        End If
+        Err.Clear
+        On Error GoTo 0
+        window.setTimeout "MntArtWatchdog", 20000
+    End Sub
+    ' 正文出错时把提示写进弹窗
+    Sub MntAfterFail(strMsg)
+        WriteSqFrame SqNoticePage(strMsg)
+    End Sub
+    Sub MntArtChanged
+        Dim lngStatus, strHtml, arr
+        On Error Resume Next
+        If Not IsObject(mntArtHttp) Then Exit Sub
+        If mntArtHttp.readyState <> 4 Then Exit Sub
+        If mntArtDone Then Exit Sub
+        mntArtDone = True
+        lngStatus = mntArtHttp.status
+        Err.Clear
+        If lngStatus <> 200 Then
+            MntAfterFail "公告正文获取失败（官网返回 " & lngStatus & "），请点上方“在浏览器中打开”查看。"
+            Exit Sub
+        End If
+        strHtml = MntDecode(mntArtHttp.responseBody)
+        Err.Clear
+        arr = MntExtractArticle(strHtml)
+        If Len(arr(0)) < 100 Then
+            MntAfterFail "公告正文没解析出来，请点上方“在浏览器中打开”查看。"
+            Exit Sub
+        End If
+        ' 存缓存：同一期再来回点不再联网
+        mntArtUrl = mntViewUrl
+        mntArtBody = arr(0)
+        mntArtTitle = arr(1)
+        mntArtPub = arr(2)
+        If mntArtTitle = "" Then mntArtTitle = mntViewTitle
+        ' 用户可能已经把弹窗关了、或改去开另一期：那就只存缓存，不往弹窗里写
+        If sqMode = "news" And mntViewUrl = mntArtUrl Then MntWriteSq
+        On Error GoTo 0
+    End Sub
+    Sub MntArtWatchdog
+        If mntArtDone Then Exit Sub
+        On Error Resume Next
+        If IsObject(mntArtHttp) Then mntArtHttp.abort
+        Err.Clear
+        On Error GoTo 0
+        mntArtDone = True
+        MntAfterFail "公告正文加载超时，请点上方“在浏览器中打开”查看。"
+    End Sub
+    ' 从正文页里只取 .artText 那一块：(0) 正文 HTML (1) 标题 (2) 发布时间。
+    ' 实测容器内没有嵌套 div，但官网改版难免，还是按标签配平走一遭最稳
+    Function MntExtractArticle(strHtml)
+        Dim re, m, posStart, posEnd, depth, p, o, c, strBody
+        MntExtractArticle = Array("", "", "")
+        Set re = New RegExp
+        re.IgnoreCase = True
+        re.Global = False
+        re.Pattern = "<div\b[^>]*class\s*=\s*[""'][^""']*\bartText\b[^""']*[""'][^>]*>"
+        Set m = re.Execute(strHtml)
+        If m.Count = 0 Then Exit Function
+        ' FirstIndex/Length 是 0 基计长度，Mid 按 1 基算，起点要 +1；否则会把开标签末尾的 ">" 带进正文
+        posStart = m(0).FirstIndex + m(0).Length + 1
+        posEnd = -1
+        depth = 1
+        p = posStart
+        Do While depth > 0
+            o = InStr(p, strHtml, "<div", vbTextCompare)
+            c = InStr(p, strHtml, "</div", vbTextCompare)
+            If c = 0 Then Exit Do
+            If o > 0 And o < c Then
+                depth = depth + 1
+                p = o + 4
+            Else
+                depth = depth - 1
+                p = c + 5
+                If depth = 0 Then posEnd = c
+            End If
+        Loop
+        If posEnd <= posStart Then Exit Function
+        strBody = Mid(strHtml, posStart, posEnd - posStart)
+        ' 旧 IE 引擎跑不了脚本，事件属性留着也会弹脚本错误，统一剥离
+        strBody = SqCleanContent(strBody, True)
+        MntExtractArticle = Array(strBody, MntClean(MntClassText(strHtml, "artTitleText")), MntClean(MntClassText(strHtml, "artDate")))
+    End Function
+    ' 取第一个 class 含 strClass 的单层元素内部文本（标题、时间这种）
+    Function MntClassText(strHtml, strClass)
+        Dim re, m
+        MntClassText = ""
+        Set re = New RegExp
+        re.IgnoreCase = True
+        re.Global = False
+        re.Pattern = "<(span|a|div|p|h1)\b[^>]*class\s*=\s*[""'][^""']*\b" & strClass & "\b[^""']*[""'][^>]*>([\s\S]*?)</\1>"
+        Set m = re.Execute(strHtml)
+        If m.Count > 0 Then MntClassText = m(0).SubMatches(1)
+    End Function
+    ' 正文页样式：白底、正文 15px，表格与图片自适应弹窗宽度
+    Function MntPageCss
+        MntPageCss = "html{overflow-y:scroll;}" & _
+            "body{margin:0;padding:14px 18px;font-family:'Microsoft YaHei';font-size:15px;line-height:1.8;color:#333333;background-color:#ffffff;}" & _
+            "img{max-width:100%;height:auto;}" & _
+            "p{margin:10px 0;}" & _
+            "h2{font-size:16px;color:#7a4fb5;margin:18px 0 8px;padding-bottom:4px;border-bottom:1px solid #e5dff2;}" & _
+            "h3{font-size:15px;color:#4a4a4a;margin:14px 0 6px;}" & _
+            "table{border-collapse:collapse;max-width:100%;}" & _
+            "td,th{border:1px solid #dddddd;padding:4px 8px;font-size:14px;}" & _
+            ".mnt-h{font-size:17px;font-weight:bold;color:#2f3b4a;margin-bottom:4px;}" & _
+            ".mnt-pub{font-size:12px;color:#888888;margin-bottom:12px;}" & _
+            "ol{margin:6px 0 6px 22px;padding:0;}" & _
+            "li{margin:5px 0;}"
+    End Function
+    Function MntPageWrap(strBody, strBase)
+        MntPageWrap = "<html><head><base href=""" & strBase & """><style>" & MntPageCss() & "</style></head><body>" & strBody & "</body></html>"
+    End Function
+    Function MntArticlePage
+        Dim strHtml
+        strHtml = "<div class=""mnt-h"">" & MntSafe(mntArtTitle) & "</div>"
+        If mntArtPub <> "" Then strHtml = strHtml & "<div class=""mnt-pub"">" & MntSafe(mntArtPub) & "</div>"
+        strHtml = strHtml & mntArtBody
+        MntArticlePage = MntPageWrap(strHtml, mntArtUrl)
+    End Function
+    ' 脱标签 + 解实体 + 折叠空白（正文里 &nbsp; 很多，不折叠会剩一堆空行）
+    Function MntClean(strHtml)
+        Dim re, strText
+        Set re = New RegExp
+        re.IgnoreCase = True
+        re.Global = True
+        re.Pattern = "<[^>]*>"
+        strText = re.Replace(strHtml, "")
+        strText = Replace(strText, "&nbsp;", " ")
+        strText = Replace(strText, "&ldquo;", ChrW(&H201C))
+        strText = Replace(strText, "&rdquo;", ChrW(&H201D))
+        strText = Replace(strText, "&hellip;", ChrW(&H2026))
+        strText = Replace(strText, "&mdash;", ChrW(&H2014))
+        strText = Replace(strText, "&amp;", "&")
+        strText = Replace(strText, "&lt;", "<")
+        strText = Replace(strText, "&gt;", ">")
+        strText = Replace(strText, "&quot;", """")
+        strText = Replace(strText, "&#39;", "'")
+        re.Pattern = "\s+"
+        strText = re.Replace(strText, " ")
+        strText = Replace(strText, ChrW(&H3000), " ")
+        MntClean = Trim(strText)
+    End Function
+    Function MntSafe(strText)
+        Dim strOut
+        strOut = Replace(strText, "&", "&amp;")
+        strOut = Replace(strOut, "<", "&lt;")
+        strOut = Replace(strOut, ">", "&gt;")
+        MntSafe = strOut
+    End Function
+    ' ===== 分享长图（离线 IE 整篇渲染 → 剪贴板）=====
+    ' 长图用的页面：与弹窗里那份同源，但固定 900 宽、靠 share_shot.ps1 在屏幕外画出来。
+    ' 文件落地后没有 BOM，必须自带 utf-8 声明，否则 IE 按 GBK 解成乱码；
+    ' 末尾补一行原文地址，图片被单独转发时对方还能找到出处
+    Function MntShotPage
+        Dim strHtml
+        strHtml = "<div class=""mnt-h"">" & MntSafe(mntArtTitle) & "</div>"
+        If mntArtPub <> "" Then strHtml = strHtml & "<div class=""mnt-pub"">" & MntSafe(mntArtPub) & "</div>"
+        strHtml = strHtml & mntArtBody
+        strHtml = strHtml & "<div class=""mnt-src"">原文：" & MntSafe(mntArtUrl) & "</div>"
+        MntShotPage = "<html><head><meta http-equiv=""Content-Type"" content=""text/html; charset=utf-8"">" & _
+            "<base href=""" & mntArtUrl & """>" & _
+            "<style>" & MntPageCss() & "html{overflow:hidden;}" & _
+            "body{padding:18px 22px;}" & _
+            ".mnt-src{margin-top:20px;padding-top:10px;border-top:1px dashed #dddddd;font-size:12px;color:#999999;word-break:break-all;}" & _
+            "</style></head><body>" & strHtml & "</body></html>"
+    End Function
+    ' “复制长图”：把整篇正文写成临时页，交给 share_shot.ps1 离屏渲染并放进剪贴板，
+    ' 结果走临时文件回传（与 OCR / 自检同一种轮询写法）
+    Sub MntShareShot
+        Dim fso, objShell, strPs1, strTmp, strCmd
+        If mntShotBusy Then Exit Sub
+        If mntArtBody = "" Or mntViewUrl = "" Or mntArtUrl <> mntViewUrl Then
+            MsgBox "正文还在加载，等一两秒再点。", vbInformation, "分享"
+            Exit Sub
+        End If
+        Set fso = CreateObject("Scripting.FileSystemObject")
+        Set objShell = CreateObject("WScript.Shell")
+        strPs1 = OcrRoot() & "\ocr\share_shot.ps1"
+        If Not fso.FileExists(strPs1) Then
+            MsgBox "找不到长截图脚本：" & vbCrLf & strPs1 & vbCrLf & vbCrLf & "请确认 ocr 文件夹完整（压缩包要整个解压）。", vbExclamation, "缺少文件"
+            Exit Sub
+        End If
+        strTmp = fso.BuildPath(objShell.ExpandEnvironmentStrings("%TEMP%"), "gadget_share")
+        mntShotHtml = strTmp & ".html"
+        mntShotPng = strTmp & ".png"
+        mntShotOut = strTmp & ".txt"
+        On Error Resume Next
+        If fso.FileExists(mntShotOut) Then fso.DeleteFile mntShotOut, True
+        OcrWriteText mntShotHtml, MntShotPage()
+        If Err.Number <> 0 Or Not fso.FileExists(mntShotHtml) Then
+            Err.Clear
+            On Error GoTo 0
+            MsgBox "写临时文件失败（%TEMP% 不可写？），长图没法生成。", vbExclamation, "分享"
+            Exit Sub
+        End If
+        On Error GoTo 0
+        strCmd = PsCmdFile(strPs1, True)
+        strCmd = strCmd & " -Html " & ocrQuote & mntShotHtml & ocrQuote
+        strCmd = strCmd & " -Png " & ocrQuote & mntShotPng & ocrQuote
+        strCmd = strCmd & " -OutFile " & ocrQuote & mntShotOut & ocrQuote
+        objShell.Run strCmd, 0, False
+        mntShotBusy = True
+        mntShotTry = 0
+        document.getElementById("btnSqShot").innerText = "生成中…"
+        document.getElementById("btnSqShot").disabled = True
+        window.setTimeout "MntShotPoll", 500
+    End Sub
+    ' 轮询结果文件：status=ok|error / w / h / clip / clipped / msg
+    Sub MntShotPoll
+        Dim fso, strText, arrLine, i, arr, strKey, strVal, strStatus, strMsg
+        Dim nW, nH, nClip, bClipped
+        Set fso = CreateObject("Scripting.FileSystemObject")
+        mntShotTry = mntShotTry + 1
+        strStatus = ""
+        strMsg = ""
+        nW = 0
+        nH = 0
+        nClip = 0
+        bClipped = False
+        If fso.FileExists(mntShotOut) Then
+            strText = OcrReadFileSmart(mntShotOut)
+            arrLine = Split(Replace(Replace(strText, vbCrLf, vbLf), vbCr, vbLf), vbLf)
+            For i = 0 To UBound(arrLine)
+                arr = Split(arrLine(i), "=", 2)
+                If UBound(arr) >= 1 Then
+                    strKey = LCase(Trim(arr(0)))
+                    strVal = Trim(arr(1))
+                    If strKey = "status" Then strStatus = strVal
+                    If strKey = "msg" Then strMsg = strVal
+                    If IsNumeric(strVal) Then
+                        If strKey = "w" Then nW = CLng(strVal)
+                        If strKey = "h" Then nH = CLng(strVal)
+                        If strKey = "clip" Then nClip = CLng(strVal)
+                        If strKey = "clipped" Then bClipped = (CLng(strVal) <> 0)
+                    End If
+                End If
+            Next
+        End If
+        If strStatus = "ok" Then
+            mntShotBusy = False
+            MntShotReset
+            document.getElementById("btnSqShot").innerText = "✓ 已复制长图"
+            window.setTimeout "MntShotReset", 3000
+            If nClip <> 1 Then
+                MsgBox "长图已经生成，但没能放进剪贴板（可能被别的程序占用）。图片存在这里，可以直接拖进聊天窗口：" & vbCrLf & mntShotPng, vbExclamation, "分享"
+            ElseIf bClipped Then
+                MsgBox "长图已复制（" & nW & "×" & nH & "）。正文太长，图片尾部被截断，完整的看原文：" & vbCrLf & mntViewUrl, vbInformation, "分享"
+            End If
+        ElseIf strStatus = "error" Then
+            mntShotBusy = False
+            MntShotReset
+            If strMsg = "" Then strMsg = "原因未知"
+            MsgBox "长图生成失败：" & strMsg & vbCrLf & vbCrLf & "可以点「在浏览器中打开」看原文，或改用「📋 复制链接」分享。", vbExclamation, "分享"
+        ElseIf mntShotTry > 120 Then
+            mntShotBusy = False
+            MntShotReset
+            MsgBox "长图生成超时。可以点「在浏览器中打开」看原文，或改用「📋 复制链接」分享。", vbExclamation, "分享"
+        Else
+            window.setTimeout "MntShotPoll", 500
+        End If
+    End Sub
+    ' 按钮文字复位（生成结束后调用；弹窗已关也无妨，下次打开会重新画）
+    Sub MntShotReset
+        On Error Resume Next
+        document.getElementById("btnSqShot").innerText = "🖼 复制长图"
+        document.getElementById("btnSqShot").disabled = False
+        Err.Clear
+        On Error GoTo 0
+    End Sub
     Sub OcrLoadConfig
         Dim fso, f, strLine, arrPart, arrSeg
         Set fso = CreateObject("Scripting.FileSystemObject")
@@ -7422,6 +8408,12 @@
         UpdAutoLoad
         UpdAutoPaint
         If updAutoOn Then window.setTimeout "UpdSilentCheck", 3000
+        ' 维护公告：读配置画控件；15 秒心跳负责“到点自动查”，勾了自动刷新就等窗口摆好先查一次
+        MntLoadCfg
+        MntPaintCfg
+        MntPaintStatus ""
+        mntTickTimer = window.setInterval("MntTick", 15000, "VBScript")
+        If mntAutoOn Then window.setTimeout "MntFirstCheck", 6000
         ' 标题栏/边框补偿 = 临时窗口高 - 客户区高（quirks 模式下 documentElement.clientHeight 恒为 0，须用 body.clientHeight 读取视口高）；窗口高 = 内容高 + 补偿 + 少量余量
         chromeH = 600 - document.body.clientHeight
         If chromeH < 0 Or chromeH > 200 Then chromeH = 72
@@ -7438,6 +8430,10 @@
         ' 工具箱关闭时必须清掉后台识别进程，否则它会一直在后台截屏
         If ocrWatchOn Then OcrKillWatcher
         GhostMonStopQuiet
+        If mntTickTimer <> 0 Then
+            window.clearInterval mntTickTimer
+            mntTickTimer = 0
+        End If
     End Sub
     ' 右上角主题开关钉位：quirks 模式不支持 position:fixed（会随文档滚动漂移），改由脚本按视口重算 absolute 坐标
     ' （坐标系与攻略弹窗 PositionSqDialog 一致）；滚动/缩放/切主题时触发。
@@ -7716,6 +8712,11 @@ function OcrUrlEncodeJs(s) { return encodeURIComponent(String(s)); }
         <div style="cursor: pointer;" onclick="ToggleGemResult"><label style="width: auto; text-align: left;">💎 成本计算结果：</label><span class="sq-toggle" id="gemResultToggleHint">▼ 展开</span></div>
     </div>
     <div id="resultArea" style="display: none;"></div>
+    <div class="input-bar mnt-bar">
+        <div class="mnt-line"><label class="upd-title">📢 维护公告：</label><span class="tip" id="mntStatus">点「立即刷新」查一次</span><button class="pet-secondary-btn" id="btnMntCheck" onclick="MntCheck">立即刷新</button><label class="upd-auto-option"><input type="checkbox" id="chkMntAuto" onclick="MntAutoToggle">自动刷新</label><select id="selMntEvery" onchange="MntEveryChange"><option value="2">2 分钟</option><option value="5">5 分钟</option><option value="10" selected>10 分钟</option><option value="15">15 分钟</option><option value="30">30 分钟</option><option value="45">45 分钟</option><option value="60">60 分钟</option><option value="custom">自定义</option></select><input type="text" id="txtMntMin" class="mnt-min" onkeydown="MntMinKey" title="自定义分钟数（1~1440），回车生效" style="display: none;" disabled></div>
+        <div class="mnt-msg"><a id="mntLink" onclick="MntOpenNews" style="display: none;"></a><span class="tip" id="mntHint"></span></div>
+        <div class="mnt-hist" id="mntHistBox" style="display: none;"></div>
+    </div>
     <div class="input-bar upd-bar">
         <div class="upd-line"><label class="upd-title">🔄 工具箱更新：</label><span class="tip" id="updVer">版本 —</span><button class="pet-secondary-btn" id="btnUpdCheck" onclick="UpdCheck">检查更新</button><label class="upd-auto-option"><input type="checkbox" id="chkUpdAuto" onclick="UpdAutoToggle">自动检测更新</label></div>
         <div class="upd-msg"><span class="tip" id="updNewHint"></span> <span class="tip" id="updStatus"></span></div>
@@ -7763,6 +8764,8 @@ function OcrUrlEncodeJs(s) { return encodeURIComponent(String(s)); }
     <div id="sqDialog">
         <div class="sq-dialog-head" onmousedown="StartSqMove" title="按住可拖动弹窗">
             <span id="sqDialogTitle"></span>
+            <button class="sq-dialog-btn" id="btnSqShare" onclick="SqShareLink" style="display: none;" title="复制这条公告的官网链接，贴给别人就能直接打开">📋 复制链接</button>
+            <button class="sq-dialog-btn" id="btnSqShot" onclick="MntShareShot" style="display: none;" title="把整篇公告渲染成一张长图放进剪贴板，可直接粘贴到聊天窗口">🖼 复制长图</button>
             <button class="sq-dialog-btn" onclick="OpenSqBrowser">在浏览器中打开</button>
             <button class="sq-dialog-btn" onclick="CloseSq">✕ 关闭</button>
         </div>
