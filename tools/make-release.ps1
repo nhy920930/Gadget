@@ -13,12 +13,12 @@
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\make-release.ps1
 #   powershell ... -Version 1.1.0     # only if the notes for 1.1.0 are not written yet
-#   powershell ... -NoPreview         # keep the existing docs\preview.png (no window opens)
+#   powershell ... -NoPreview         # keep the existing preview pictures (no window opens)
 #
-# Before copying anything it re-captures docs\preview.png (tools\shot-preview.ps1), so the
-# picture in README.md always shows the UI that is about to ship - adding a feature and packing
-# again is the whole update process for it. A capture that fails just warns: losing the preview
-# must never fail a release.
+# Before copying anything it re-captures the two README previews (tools\shot-preview.ps1, once
+# with -Theme light, once with -Theme dark), so the pictures in README.md always show the UI that
+# is about to ship - adding a feature and packing again is the whole update process for them. A
+# capture that fails just warns: losing a preview must never fail a release.
 #
 # The version is the newest "## <version>" heading in CHANGELOG.md, and that same file ships in
 # the package as the update notes - one place to edit, nothing to keep in sync. Because "check for
@@ -79,11 +79,12 @@ if ($Version -notmatch '^[0-9A-Za-z._-]+$') {
     exit 1
 }
 
-# ---- refresh the README preview before anything is copied -------------------
-# The picture in README.md is a screenshot of the window as it opens on this machine, taken right
-# now: adding a feature and packing again keeps the docs in step without a separate step to
-# forget. It only replaces the file when the pixels differ, so rebuilding an unchanged UI leaves
-# docs\preview.png (and the git working tree) alone.
+# ---- refresh the README previews before anything is copied -------------------
+# README.md shows the window twice, day and night, and both pictures are screenshots of the window
+# as it opens on this machine, taken right now: adding a feature and packing again keeps the docs
+# in step without a separate step to forget. Each picture only replaces the file when the pixels
+# differ, so rebuilding an unchanged UI leaves docs\preview-day.png / preview-night.png (and the
+# git working tree) alone.
 $preview = 'kept (capture skipped)'
 if ($NoPreview) {
     $preview = 'skipped (-NoPreview)'
@@ -92,34 +93,47 @@ if ($NoPreview) {
     if (-not (Test-Path -LiteralPath $shot)) {
         $preview = 'kept (tools\shot-preview.ps1 not found)'
     } else {
-        $shotOut = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass `
-            -File $shot -Out (Join-Path $root 'docs\preview.png')
-        $shotText = (@($shotOut) -join "`n")
-        foreach ($l in @($shotOut)) { if ($l -ne '') { Write-Output $l } }
-        if ($LASTEXITCODE -ne 0) {
-            $preview = 'kept (capture failed, see PREVIEW lines above)'
-        } elseif ($shotText -match 'PREVIEW file  = unchanged') {
-            $preview = 'up to date (already matches this window)'
+        $written = 0
+        $same = 0
+        $failed = @()
+        foreach ($theme in @('light', 'dark')) {
+            $shotOut = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass `
+                -File $shot -Theme $theme
+            $shotText = (@($shotOut) -join "`n")
+            foreach ($l in @($shotOut)) { if ($l -ne '') { Write-Output $l } }
+            if ($LASTEXITCODE -ne 0) { $failed += $theme }
+            elseif ($shotText -match 'PREVIEW file  = unchanged') { $same++ }
+            else { $written++ }
+        }
+        if ($failed.Count -eq 2) {
+            $preview = 'kept (both captures failed, see PREVIEW lines above)'
+        } elseif ($failed.Count -gt 0) {
+            $preview = 'partial (' + ($failed -join ' + ') + ' failed, the other one is fresh)'
+        } elseif ($written -eq 0) {
+            $preview = 'up to date (both already match this window)'
+        } elseif ($same -eq 0) {
+            $preview = 'refreshed from the current window (day + night)'
         } else {
-            $preview = 'refreshed from the current window'
+            $preview = 'refreshed (' + $written + ' rewritten, ' + $same + ' unchanged)'
         }
     }
 }
 
-# A .bat carrying the "gadget-devtool" marker in its first lines is a local helper (the build
-# button in the project root), never shipped: the whitelist below grabs every *.bat, and the marker
-# keeps this script free of a non-ASCII file name to skip.
-# Only what a player needs: the launcher, the readme (plus the screenshots it embeds), and the
-# app\ folder. The developer helpers in tools\ (including this script) stay out of the release.
+# Only what a player needs: the readme (plus the screenshots it embeds), the app\ folder and the
+# new ui\ folder. No .bat ships: the exe launcher is compiled below, straight into the package
+# root, so opening the folder shows a program to double-click instead of a script to find.
+# The developer helpers in tools\ (including this script) stay out of the release.
 $patterns = @(
     '*.md',
-    '*.bat',
     'docs\*.png',
     'app\*.hta',
     'app\*.html',
     'app\ocr\*.ps1',
     'app\ocr\ghost_texts.txt',
-    'app\ocr_tiku.txt'
+    'app\ocr_tiku.txt',
+    'ui\*.html',
+    'ui\*.css',
+    'ui\*.js'
 )
 $skip = @('make-release.ps1')
 
@@ -127,11 +141,6 @@ $files = New-Object System.Collections.Generic.List[object]
 foreach ($p in $patterns) {
     foreach ($f in @(Get-ChildItem -Path (Join-Path $root $p) -File -ErrorAction SilentlyContinue)) {
         if ($skip -contains $f.Name) { continue }
-        if ($f.Extension -eq '.bat') {
-            $head = ''
-            try { $head = (@(Get-Content -LiteralPath $f.FullName -TotalCount 2 -ErrorAction Stop) -join ' ') } catch { $head = '' }
-            if ($head -match 'gadget-devtool') { continue }
-        }
         $files.Add($f)
     }
 }
@@ -177,7 +186,13 @@ if (Test-Path -LiteralPath $stage) {
     }
     $seen = @{}
     foreach ($f in $files) { $seen[$f.FullName.Substring($root.Length + 1)] = $true }
-    foreach ($rel in $prev.Keys) { if (-not $seen.ContainsKey($rel)) { $diff.Add($rel + ' (dropped)') } }
+    foreach ($rel in $prev.Keys) {
+        # The shell is compiled fresh on every pack (a rebuilt exe never hashes the same), so it must
+        # not show up as "dropped": at the package root from 1.7.2 on, under app\shell\ before.
+        if ($rel.StartsWith('app\shell\', [StringComparison]::OrdinalIgnoreCase)) { continue }
+        if ($rel.IndexOf('\') -lt 0 -and $rel -match '\.(exe|dll)$') { continue }
+        if (-not $seen.ContainsKey($rel)) { $diff.Add($rel + ' (dropped)') }
+    }
     $changed = @($diff)
     if ($changed.Count -eq 0) {
         $guard = 'same version, rebuilt with no file change'
@@ -215,6 +230,29 @@ foreach ($f in $files) {
     $copied++
 }
 
+# ---- stage 1b: build the WebView2 shell into the release ---------------------
+# The shell is compiled here instead of being copied, so the binary always matches the ui\ that
+# ships beside it. It lands at the package root: that is the file a player double-clicks after
+# unzipping, and the whole folder is one program plus its dlls. A failure only warns: the classic
+# .hta in app\ still runs on its own.
+$shellLine = 'skipped (tools\build-shell.ps1 not found)'
+$shellExe = Join-Path $stage 'Toolbox.exe'
+$buildShell = Join-Path $PSScriptRoot 'build-shell.ps1'
+if (Test-Path -LiteralPath $buildShell) {
+    try {
+        $null = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass `
+            -File $buildShell -OutDir $stage -Release
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $shellExe)) {
+            $shellLine = 'FAILED (build-shell.ps1 exit ' + $LASTEXITCODE + ')'
+        } else {
+            $shellKB = [math]::Round((Get-Item -LiteralPath $shellExe).Length / 1KB)
+            $shellLine = 'built ' + $shellKB + ' KB at the package root (3 dlls beside it)'
+        }
+    } catch {
+        $shellLine = 'FAILED (' + $_.Exception.Message + ')'
+    }
+}
+
 # ---- stage 2: zip of that folder ----------------------------------------------
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -234,6 +272,7 @@ $zipInfo = Get-Item -LiteralPath $zipPath
 Write-Output ('Version: ' + $Version)
 Write-Output ('Folder : ' + $stage)
 Write-Output ('Packed : ' + $copied + ' files (update notes = CHANGELOG.md)')
+Write-Output ('Shell  : ' + $shellLine)
 Write-Output ('Zip    : ' + $zipPath)
 Write-Output ('Size   : ' + [math]::Round($zipInfo.Length / 1KB, 1) + ' KB')
 Write-Output ('Preview: ' + $preview)

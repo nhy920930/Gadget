@@ -146,6 +146,15 @@ public class GhostWin
 
     public static IntPtr FindGame(string procName, string brand, string exclude)
     {
+        // Follow the client the player is actually looking at: the foreground game window wins over
+        // the biggest one, because in a multi-open layout a parked background client can be larger
+        // and would otherwise be watched instead of the character on screen.
+        IntPtr fg = GetForegroundWindow();
+        if (fg != IntPtr.Zero && IsWindowVisible(fg) && !IsIconic(fg) && Matches(fg, procName, brand, exclude))
+        {
+            return fg;
+        }
+
         IntPtr best = IntPtr.Zero, bestMin = IntPtr.Zero;
         long bestArea = 0;
         IntPtr online = IntPtr.Zero, onlineMin = IntPtr.Zero;
@@ -186,6 +195,27 @@ public class GhostWin
         if (onlineMin != IntPtr.Zero) return onlineMin;
         if (best != IntPtr.Zero) return best;
         return bestMin;
+    }
+
+    // Shared test so the foreground shortcut and the enumeration below agree on what a game window is.
+    static bool Matches(IntPtr h, string procName, string brand, string exclude)
+    {
+        string title = Title(h);
+        if (title.Length == 0) return false;
+        if (exclude.Length > 0 && title.IndexOf(exclude, StringComparison.Ordinal) >= 0) return false;
+        if (brand.Length > 0 && title.IndexOf(brand, StringComparison.Ordinal) < 0) return false;
+        uint pid;
+        GetWindowThreadProcessId(h, out pid);
+        string pn = "";
+        try { pn = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { }
+        if (procName.Length > 0)
+        {
+            if (!string.Equals(pn, procName, StringComparison.OrdinalIgnoreCase)) return false;
+        }
+        else if (IsBrowserProcess(pn)) return false;
+        RECT r;
+        if (!GetWindowRect(h, out r)) return false;
+        return (r.Right - r.Left >= 320 && r.Bottom - r.Top >= 240);
     }
 
     // Window list for the multi-open picker, in screen order (top-left first) so the list reads
@@ -444,7 +474,9 @@ $script:pinId = $PinId.Trim()
 $brand = -join ([char]0x68A6, [char]0x5E7B, [char]0x897F, [char]0x6E38)   # game brand in window title
 $exclude = -join ([char]0x804A, [char]0x5929, [char]0x7A97, [char]0x53E3)  # toolbox title itself
 
-# Multi-open: a pin decides the window; without one the biggest game window is used as before.
+# Multi-open: a pin decides the window. Without one the foreground game window is followed (so the
+# monitor reads whichever character is on screen), falling back to the biggest window when no game
+# window owns the foreground.
 # The pin is the id inside the title ('... - name[12345]'), not a window handle: a handle changes
 # when the client restarts and stays identical when the tab switches, so only the id can tell two
 # characters of one client apart.

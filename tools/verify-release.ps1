@@ -8,8 +8,10 @@
 # What it checks:
 #   1) Version   : newest "## x.y.z" in CHANGELOG.md matches the dist package name
 #   2) Package   : zip entries and folder files are the same set with identical SHA256
-#   3) Sources   : every packaged file (HTA, mobile page, launcher bat, app\ocr\*.ps1, README /
-#                  CHANGELOG, docs\*.png) still equals its same-named repo file
+#   3) Sources   : every packaged file (HTA, mobile page, app\ocr\*.ps1, README / CHANGELOG,
+#                  docs\*.png) still equals its same-named repo file. The one file that is
+#                  compiled instead of copied, Toolbox.exe at the package root, is checked by its
+#                  PE build time against shell\*.cs (see Compare-Compiled).
 #   4) Forbidden : no app\data\ and no dev-only scripts inside the package
 #   5) Cloud     : if dist\MHToolbox already carries this version's files they must be byte-identical
 #                  (the double-click bat refreshes that folder with sync-cloud -NoOpen before
@@ -49,6 +51,55 @@ function Compare-Source($source, $packed, $label) {
     if (-not (Test-Path -LiteralPath $packed)) { Bad ($label + ': not found in package'); return }
     if ((Get-HashOfFile $source) -eq (Get-HashOfFile $packed)) { Ok ($label + ' matches source') }
     else { Bad ($label + ' differs from source (repack after the last edit)') }
+}
+
+# Toolbox.exe at the package root is the one packaged file that is not a copy: make-release.ps1
+# compiles it at pack time with the .NET Framework csc, which stamps a fresh PE timestamp and MVID
+# into every build. Two builds of identical source therefore never hash the same, and a repo-side
+# copy is only a dev artifact (.gitignore'd) that is usually older than the last edit - a byte
+# comparison can only ever say "differs", even when the package is perfect. The question that
+# matters is "was this exe compiled from the shell sources currently in the repo", so read the PE
+# timestamp back and hold it against the newest of shell\*.cs (all of them go into the exe), the
+# manifest csc embeds and tools\icon\app.ico (embedded with /win32icon - a fresh icon without a
+# rebuild is just as stale as edited source).
+function Get-PeStamp($path) {
+    $fs = $null
+    try {
+        $fs = [IO.File]::OpenRead($path)
+        $br = New-Object IO.BinaryReader($fs)
+        $fs.Position = 0x3C
+        $pe = $br.ReadInt32()
+        if ($pe -le 0 -or $pe -gt ($fs.Length - 16)) { return $null }
+        $fs.Position = $pe
+        if ($br.ReadUInt32() -ne 0x00004550) { return $null }
+        $fs.Position = $pe + 8
+        $sec = $br.ReadUInt32()
+        if ($sec -eq 0) { return $null }
+        return ([datetime]'1970-01-01Z').ToLocalTime().AddSeconds([double]$sec)
+    } catch { return $null } finally { if ($fs -ne $null) { $fs.Dispose() } }
+}
+function Compare-Compiled($packed, $label) {
+    if (-not (Test-Path -LiteralPath $packed)) { Bad ($label + ': not found in package'); return }
+    # Every .cs under shell\ goes into the same exe (build-shell.ps1), so the newest of them (and
+    # the manifest and the icon, which csc embeds too) decides whether the packaged exe still
+    # matches the repo.
+    $newest = $null
+    $newestName = ''
+    foreach ($rel in @('shell\ToolboxShell.cs', 'shell\ToolboxTasks.cs', 'shell\ToolboxLook.cs', 'shell\app.manifest', 'tools\icon\app.ico')) {
+        $p = Join-Path $root $rel
+        if (-not (Test-Path -LiteralPath $p)) { continue }
+        $t = (Get-Item -LiteralPath $p).LastWriteTime
+        if ($newest -eq $null -or $t -gt $newest) { $newest = $t; $newestName = $rel }
+    }
+    if ($newest -eq $null) { Bad ($label + ': shell\ sources missing, cannot tell which source it came from'); return }
+    $built = Get-PeStamp $packed
+    if ($built -eq $null) { Bad ($label + ': unreadable PE header (not the compiler output?)'); return }
+    # csc timestamps are whole seconds, file times are not: allow a two-second skew.
+    if ($built -lt $newest.AddSeconds(-2)) {
+        Bad ($label + ' was compiled ' + $built.ToString('yyyy-MM-dd HH:mm:ss') + ', older than ' + $newestName + ' (' + $newest.ToString('yyyy-MM-dd HH:mm:ss') + ') - repack')
+    } else {
+        Ok ($label + ' compiled ' + $built.ToString('yyyy-MM-dd HH:mm:ss') + ', newer than the shell source (' + $newestName + ')')
+    }
 }
 
 Write-Output '=== verify-release ==='
@@ -141,10 +192,14 @@ else { foreach ($b in $bad) { Bad ('forbidden file in package: ' + $b) } }
 
 # ---- 5) packaged files must still equal the repo sources -------------------------
 # Every packaged file has a same-named counterpart in the repo (white-list layout), so a generic
-# loop covers the HTA, the mobile page, README / CHANGELOG, the launcher bat, app\ocr\*.ps1 and
-# docs\*.png at once - no per-file list to keep in sync.
+# loop covers the HTA, the mobile page, README / CHANGELOG, app\ocr\*.ps1 and docs\*.png at once -
+# no per-file list to keep in sync. The shell is the exception: it is compiled, not copied.
 foreach ($rel in ($stageFiles.Keys | Sort-Object)) {
+    if ($rel -eq 'Toolbox.exe' -or $rel -like 'app\shell\*.exe') { Compare-Compiled $stageFiles[$rel] $rel; continue }
     $src = Join-Path $root $rel
+    # The three WebView2 dlls are copied verbatim out of tools\vendor\webview2, so that is their
+    # source of truth (a repo-side copy is a local build artifact and may be absent).
+    if ($rel -like 'app\shell\*.dll' -or ($rel -notlike '*\*' -and $rel -like '*.dll')) { $src = Join-Path $root ('tools\vendor\webview2\' + [IO.Path]::GetFileName($rel)) }
     if (-not (Test-Path -LiteralPath $src)) { Note ('no repo source to compare: ' + $rel); continue }
     Compare-Source $src $stageFiles[$rel] $rel
 }
@@ -230,6 +285,14 @@ if ($SkipSmoke -or -not (Test-Path -LiteralPath $exe)) {
         } else { Bad 'exe: .version marker missing' }
         if (Test-Path -LiteralPath (Join-Path $work 'app\ocr\remind_notify.ps1')) { Ok 'exe: remind_notify.ps1 present' }
         else { Bad 'exe: app\ocr\remind_notify.ps1 missing' }
+        if (Test-Path -LiteralPath (Join-Path $work 'Toolbox.exe')) {
+            $wshellDlls = @('WebView2Loader.dll', 'Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll')
+            $lost = @($wshellDlls | Where-Object { -not (Test-Path -LiteralPath (Join-Path $work $_)) })
+            if ($lost.Count -eq 0) { Ok 'exe: Toolbox.exe at the package root (new interface)' }
+            else { Ok ('exe: Toolbox.exe at the package root but missing ' + ($lost -join ', ') + ' - it will fall back to mshta') }
+        } else { Note 'exe: no Toolbox.exe at the package root (classic interface only)' }
+        if (Test-Path -LiteralPath (Join-Path $work 'ui\index.html')) { Ok 'exe: ui\index.html present' }
+        else { Note 'exe: no ui\index.html (shell has nothing to show)' }
         $whta = @(Get-ChildItem -LiteralPath (Join-Path $work 'app') -Filter '*.hta' -File -ErrorAction SilentlyContinue)[0]
         if ($whta -eq $null) {
             Bad 'exe: no .hta in unpacked app\'
@@ -269,19 +332,25 @@ if ($SkipSmoke -or -not (Test-Path -LiteralPath $exe)) {
         }
         if ($blocker -ne '') { Note ('smoke: already open, so singleinstance=yes swallows the new window: ' + $blocker) }
 
-        $before = @(Get-Process -Name mshta -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+        $before = @(Get-Process -Name mshta, Toolbox -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+        $runningShell = @(Get-Process -Name Toolbox -ErrorAction SilentlyContinue)
+        if ($runningShell.Count -gt 0) { Note 'smoke: a Toolbox shell was already open (single instance) - close it and run again for a full check' }
         $started = Start-Process -FilePath $copy -PassThru
         $live = @()
-        # mshta normally shows up in under a second; poll for it and for the launcher's own exit
-        # instead of sleeping a fixed budget, so the check does not sit there for 10 s.
+        # The launcher starts the WebView2 shell when the package carries one and mshta otherwise,
+        # so both count as "the toolbox came up". Poll instead of sleeping a fixed budget.
         for ($i = 0; $i -lt 25; $i++) {
             Start-Sleep -Milliseconds 300
-            $live = @(Get-Process -Name mshta -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id })
+            $live = @(Get-Process -Name mshta, Toolbox -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id })
             if ($live.Count -gt 0 -and $started.HasExited) { break }
         }
-        if ($live.Count -ge 1) { Ok ('smoke: ' + $live.Count + ' new mshta process') }
+        if ($live.Count -ge 1) {
+            $names = ($live | ForEach-Object { $_.ProcessName } | Sort-Object -Unique) -join ','
+            Ok ('smoke: ' + $live.Count + ' new toolbox process (' + $names + ')')
+        }
         elseif ($blocker -ne '') { Note 'smoke: no new mshta because another toolbox window was open (close it and run again for a full check)' }
-        else { Bad 'smoke: no mshta process - the toolbox did not start' }
+        elseif ($runningShell.Count -gt 0) { Note 'smoke: no new shell because a Toolbox window was already open' }
+        else { Bad 'smoke: no toolbox process - the toolbox did not start' }
         if ($started.HasExited) { Ok 'smoke: launcher exited' } else { Bad 'smoke: launcher still running' }
 
         foreach ($p in $live) { try { [void]$p.CloseMainWindow() } catch { } }

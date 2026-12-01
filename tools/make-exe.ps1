@@ -1,8 +1,11 @@
 # Build the single-file exe: the release tree packed inside a small C# launcher.
 #
-# The exe is only a shell. The toolbox is still an HTA driven by mshta.exe + Windows PowerShell,
-# so what this buys is "one file to download": on first run the launcher unpacks the payload into
-# a MengHuanToolbox\ folder next to itself and starts the toolbox from there.
+# The exe is only a shell. Dropped into an empty folder it unpacks the payload into a
+# MengHuanToolbox\ folder next to itself; dropped into an existing toolbox folder (app\ + ui\) it
+# upgrades that folder in place and keeps app\data, so a new exe can replace an old copy without
+# leaving a second toolbox behind. Either way it then starts the WebView2 shell (Toolbox.exe at
+# the toolbox root) when the package carries one, the classic .hta through mshta.exe otherwise,
+# so an older package or a machine without the runtime still runs.
 #
 # Payload = the exact folder make-release.ps1 just produced, so the exe and the zip handed out
 # with it always carry the same files. All three share one short name per version:
@@ -17,10 +20,11 @@
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\make-exe.ps1
 #   powershell ... -Version 1.2.0     # pass-through, only if the notes are not written yet
-#   powershell ... -NoPreview         # do not re-capture docs\preview.png (no window opens)
+#   powershell ... -NoPreview         # do not re-capture the preview pictures (no window opens)
 #
-# The README preview (docs\preview.png) is refreshed by make-release.ps1 on the way, so packing
-# after a UI change already updates the picture that ships in the package.
+# The README previews (docs\preview-day.png / docs\preview-night.png) are refreshed by
+# make-release.ps1 on the way, so packing after a UI change already updates the pictures that
+# ship in the package.
 #
 # ASCII only, like the other tool scripts. All Chinese text the launcher shows lives in
 # launcher-texts.txt and is embedded as-is.
@@ -139,6 +143,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Reflection;
 using System.Text;
+using System.Threading;
 using System.Windows.Forms;
 
 // File properties (right-click -> Properties -> Details). Security software and SmartScreen treat a
@@ -154,9 +159,10 @@ using System.Windows.Forms;
 [assembly: AssemblyVersion("__ASMVERSION__")]
 [assembly: AssemblyFileVersion("__ASMVERSION__")]
 
-// Single-file shell around the toolbox: unpack the embedded release next to this exe, then hand
-// the .hta to mshta.exe. Kept to C# 5 and System.dll + System.Windows.Forms only, so the compiler
-// that ships with Windows (.NET Framework) is enough - no SDK, no NuGet, no install step.
+// Single-file shell around the toolbox: unpack the embedded release next to this exe (or upgrade the
+// toolbox folder it was dropped into), then start the new interface or hand the .hta to mshta.exe.
+// Kept to C# 5 and System.dll + System.Windows.Forms only, so the compiler that ships with Windows
+// (.NET Framework) is enough - no SDK, no NuGet, no install step.
 internal static class Program
 {
     private const string WorkDirName = "MengHuanToolbox";
@@ -184,11 +190,15 @@ internal static class Program
         catch (Exception) { texts = new Dictionary<string, string>(); }
 
         string work;
+        bool inPlace;
         try
         {
             string exeDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
-            work = Path.Combine(exeDir, WorkDirName);
-            Prepare(work);
+            // Dropped into a toolbox folder: upgrade that folder instead of unpacking a second copy
+            // beside it. app\data (locked character, read region, pet history) is never touched.
+            inPlace = IsToolboxRoot(exeDir);
+            work = inPlace ? exeDir : Path.Combine(exeDir, WorkDirName);
+            Prepare(work, inPlace);
         }
         catch (Exception ex)
         {
@@ -197,7 +207,8 @@ internal static class Program
         }
 
         string hta = FindHta(work);
-        if (hta == null)
+        string shell = FindShell(work);
+        if (hta == null && shell == null)
         {
             Error(T("err_no_hta"));
             return 2;
@@ -212,6 +223,38 @@ internal static class Program
         }
 
         if (unpackOnly) { return 0; }
+
+        if (shell != null)
+        {
+            // In place this is the normal state right after an upgrade: the old window (started from
+            // the exe renamed to *.old) is still up, so a second shell would exit on the
+            // single-instance mutex and the player would see nothing happen at all.
+            if (ShellRunning())
+            {
+                Info(inPlace ? T("info_restart_inplace") : T("info_restart"));
+                return 0;
+            }
+            // New UI first: it also keeps a door to the classic .hta for the modules it has not
+            // taken over yet.
+            try
+            {
+                ProcessStartInfo sp = new ProcessStartInfo(shell, "--root \"" + work + "\"");
+                sp.WorkingDirectory = work;
+                sp.UseShellExecute = false;
+                Process.Start(sp);
+                return 0;
+            }
+            catch (Exception)
+            {
+                // Shell cannot start (missing dll, blocked by security software): fall back below.
+            }
+        }
+
+        if (hta == null)
+        {
+            Error(T("err_no_hta"));
+            return 2;
+        }
 
         try
         {
@@ -229,19 +272,36 @@ internal static class Program
         return 0;
     }
 
+    // A folder that already is a toolbox: the classic pages under app\ and the new interface under
+    // ui\. The launcher then upgrades that folder in place instead of unpacking a second copy.
+    private static bool IsToolboxRoot(string dir)
+    {
+        if (!Directory.Exists(Path.Combine(dir, "app"))) { return false; }
+        if (!Directory.Exists(Path.Combine(dir, "ui"))) { return false; }
+        return FindHta(dir) != null;
+    }
+
     // Unpack once per version. A newer exe replaces the old files but keeps app\data, so an
     // update never costs the player his locked character, picked read region or pet history.
-    private static void Prepare(string work)
+    // In place (the exe was dropped into an existing toolbox) nothing is deleted: the payload is
+    // written over the old tree and the launcher stays where it is. The marker moves into
+    // app\data there, a folder the toolbox never ships and never wipes.
+    private static void Prepare(string work, bool inPlace)
     {
         Directory.CreateDirectory(work);
-        string marker = Path.Combine(work, MarkerName);
+        string marker = inPlace
+            ? Path.Combine(Path.Combine(Path.Combine(work, "app"), "data"), MarkerName)
+            : Path.Combine(work, MarkerName);
         string have = File.Exists(marker) ? File.ReadAllText(marker, Encoding.UTF8).Trim() : "";
-        string keep = Path.Combine(Path.Combine(work, "app"), "data");
 
-        if (have == BuildVersion && FindHta(work) != null) { return; }
+        if (have == BuildVersion && FindHta(work) != null && FindShell(work) != null) { return; }
 
-        CleanExcept(work, keep);
-        Unpack(work);
+        if (!inPlace)
+        {
+            CleanExcept(work, Path.Combine(Path.Combine(work, "app"), "data"));
+        }
+        Unpack(work, inPlace);
+        Directory.CreateDirectory(Path.GetDirectoryName(marker));
         File.WriteAllText(marker, BuildVersion, new UTF8Encoding(false));
     }
 
@@ -269,7 +329,7 @@ internal static class Program
         }
     }
 
-    private static void Unpack(string work)
+    private static void Unpack(string work, bool inPlace)
     {
         using (Stream res = Assembly.GetExecutingAssembly().GetManifestResourceStream(PayloadName))
         {
@@ -292,10 +352,31 @@ internal static class Program
                     int size = int.Parse(line.Substring(bar + 1));
                     string target = Path.Combine(work, name.Replace('/', Path.DirectorySeparatorChar));
                     Directory.CreateDirectory(Path.GetDirectoryName(target));
-                    File.WriteAllBytes(target, br.ReadBytes(size));
+                    WritePayloadFile(target, br.ReadBytes(size), inPlace);
                 }
             }
         }
+    }
+
+    // In place the toolbox may be running from this folder: a running exe or dll cannot be written
+    // but can be renamed, so park it as *.old and write the new copy (the shell deletes *.old on
+    // its next start).
+    private static void WritePayloadFile(string target, byte[] data, bool inPlace)
+    {
+        try
+        {
+            File.WriteAllBytes(target, data);
+            return;
+        }
+        catch (Exception)
+        {
+            if (!inPlace) { throw; }
+        }
+        string old = target + ".old";
+        try { File.Delete(old); }
+        catch (Exception) { }
+        File.Move(target, old);
+        File.WriteAllBytes(target, data);
     }
 
     // Same rule as the .bat launcher: the biggest .hta in app\, no Chinese literal in the code.
@@ -312,6 +393,28 @@ internal static class Program
             if (len > bestSize) { bestSize = len; best = found[i]; }
         }
         return best;
+    }
+
+    // Same mutex the shell itself takes (ToolboxShell.cs): whoever holds it is the toolbox window
+    // the player already has on screen. OpenExisting only probes, it never creates the name, so a
+    // normal start is not affected.
+    private static bool ShellRunning()
+    {
+        try
+        {
+            using (Mutex m = Mutex.OpenExisting("Local\\MengHuanToolboxShell")) { return true; }
+        }
+        catch (Exception) { return false; }
+    }
+
+    // The WebView2 shell sits at the toolbox root (packages from 1.7.2 on) and used to sit under
+    // app\shell\; packages built before it existed return null and the launcher falls back to mshta.
+    private static string FindShell(string work)
+    {
+        string exe = Path.Combine(work, "Toolbox.exe");
+        if (File.Exists(exe)) { return exe; }
+        string legacy = Path.Combine(Path.Combine(Path.Combine(work, "app"), "shell"), "Toolbox.exe");
+        return File.Exists(legacy) ? legacy : null;
     }
 
     private static Dictionary<string, string> LoadTexts()
@@ -372,31 +475,39 @@ if (-not (Test-Path -LiteralPath $csc)) {
 }
 $fwDir = Split-Path -Parent $csc
 
-# Optional icon: a plain gradient disc in the toolbox colours, so the file does not show the
-# generic .NET icon. Skipped silently if GDI+ is unavailable.
+# Icon for the launcher: the toolbox chest from tools\icon\app.ico when tools\make-icon.ps1 has
+# built one; otherwise a plain gradient disc in the toolbox colours, so the file never shows the
+# generic .NET icon. Skipped silently if neither is available.
 $icoPath = Join-Path $temp 'launcher.ico'
 $haveIcon = $false
-try {
-    Add-Type -AssemblyName System.Drawing
-    $size = 64
-    $bmp = New-Object System.Drawing.Bitmap($size, $size)
-    $graphics = [System.Drawing.Graphics]::FromImage($bmp)
-    $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-    $rect = New-Object System.Drawing.Rectangle(3, 3, ($size - 6), ($size - 6))
-    $c1 = [System.Drawing.Color]::FromArgb(255, 123, 67, 245)
-    $c2 = [System.Drawing.Color]::FromArgb(255, 72, 149, 239)
-    $brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush($rect, $c1, $c2, 45)
-    $graphics.FillEllipse($brush, $rect)
-    $graphics.Dispose()
-    $icon = [System.Drawing.Icon]::FromHandle($bmp.GetHicon())
-    $icoStream = [System.IO.File]::Create($icoPath)
-    $icon.Save($icoStream)
-    $icoStream.Close()
-    $icon.Dispose()
-    $bmp.Dispose()
-    $haveIcon = (Test-Path -LiteralPath $icoPath)
-} catch {
-    $haveIcon = $false
+$iconSource = Join-Path $root 'tools\icon\app.ico'
+if (Test-Path -LiteralPath $iconSource) {
+    Copy-Item -LiteralPath $iconSource -Destination $icoPath -Force
+    $haveIcon = $true
+}
+if (-not $haveIcon) {
+    try {
+        Add-Type -AssemblyName System.Drawing
+        $size = 64
+        $bmp = New-Object System.Drawing.Bitmap($size, $size)
+        $graphics = [System.Drawing.Graphics]::FromImage($bmp)
+        $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+        $rect = New-Object System.Drawing.Rectangle(3, 3, ($size - 6), ($size - 6))
+        $c1 = [System.Drawing.Color]::FromArgb(255, 123, 67, 245)
+        $c2 = [System.Drawing.Color]::FromArgb(255, 72, 149, 239)
+        $brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush($rect, $c1, $c2, 45)
+        $graphics.FillEllipse($brush, $rect)
+        $graphics.Dispose()
+        $icon = [System.Drawing.Icon]::FromHandle($bmp.GetHicon())
+        $icoStream = [System.IO.File]::Create($icoPath)
+        $icon.Save($icoStream)
+        $icoStream.Close()
+        $icon.Dispose()
+        $bmp.Dispose()
+        $haveIcon = (Test-Path -LiteralPath $icoPath)
+    } catch {
+        $haveIcon = $false
+    }
 }
 
 $cscArgs = @(
@@ -426,10 +537,10 @@ if ((Split-Path -Leaf $temp) -like 'gadget-exe-*') {
 $exeInfo = Get-Item -LiteralPath $exePath
 Write-Output ('Exe    : ' + $exePath)
 Write-Output ('Size   : ' + [math]::Round($exeInfo.Length / 1KB, 1) + ' KB (payload: ' + $items.Count + ' files)')
-Write-Output ('Icon   : ' + $(if ($haveIcon) { 'embedded' } else { 'default (GDI+ unavailable)' }))
+Write-Output ('Icon   : ' + $(if ($haveIcon) { 'tools\icon\app.ico' } else { 'default (GDI+ unavailable)' }))
 Write-Output ('Replace: ' + $(if ($exeReplaced) { 'yes, the previous exe of this version was replaced' } else { 'no, this exe did not exist yet' }))
 Write-Output ('Marker : ' + $buildTag)
-Write-Output ('On first run it unpacks next to itself into ' + 'MengHuanToolbox\' + ', then starts mshta.')
+Write-Output ('On first run it unpacks next to itself into ' + 'MengHuanToolbox\, then starts Toolbox.exe from that folder (mshta if the shell is missing).')
 Write-Output ('Other versions in dist are untouched.')
 
 # ---- stage 3: publish the exe into the cloud sync folder ----------------------

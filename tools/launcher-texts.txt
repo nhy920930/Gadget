@@ -3,5 +3,7 @@
 title=梦幻工具箱
 err_unpack=无法在 exe 所在目录里解包。|① 如果是更新：先把正在运行的旧版工具箱（含后台的 cmd / PowerShell 窗口）关掉再双击；|② 如果刚下载：把 exe 从压缩预览里拖到桌面等可写目录再双击。|错误信息：
 err_no_hta=解包后没找到工具箱主程序（.hta），文件可能已损坏，请重新下载 exe。
-err_launch=拉起工具箱失败：mshta.exe 没能启动，可能被安全软件拦了。|可以改为手动双击解包目录里的「启动工具箱.bat」。
-info_extracted=已解包到：{0}|该目录里也有「启动工具箱.bat」，exe 被拦时可以直接用它。
+err_launch=拉起工具箱失败：mshta.exe 没能启动，可能被安全软件拦了。|可以改为手动双击工具箱目录里的 Toolbox.exe；没有它的话直接双击 app 里的 .hta。
+info_extracted=已解包到：{0}|双击这个目录里的 Toolbox.exe 是新界面；想用经典界面就双击 app 里的 .hta。
+info_restart=工具箱已经开着了：先关掉正在运行的工具箱窗口，再打开一次。
+info_restart_inplace=已经升级到最新版：旧版窗口还开着，关掉它再打开一次就是新版。

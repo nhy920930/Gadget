@@ -100,6 +100,9 @@ $S = @{
     source = ''
     link   = ''
     files  = 0
+    # >0: the local version is already the published one, but this many new-interface files are
+    # missing (the previous update ran an older copy of this script and could not copy them).
+    gap    = 0
     # Markdown of the sections between the local and the announced version, escaped to one line:
     # the caller shows "what changed" before asking whether to update.
     notes  = ''
@@ -116,6 +119,7 @@ function Save-State {
             'source=' + $S.source + "`r`n" +
             'link=' + $S.link + "`r`n" +
             'files=' + $S.files + "`r`n" +
+            'gap=' + $S.gap + "`r`n" +
             'notes=' + (('' + $S.notes -replace "`r`n", "`n") -replace "`n", '\n') + "`r`n" +
             'msg=' + ('' + $S.msg -replace "`r?`n", ' ') + "`r`n" +
             'detail=' + ('' + $S.detail -replace "`r?`n", ' | ') + "`r`n"
@@ -178,6 +182,37 @@ function Get-NotesText {
     $text = ($lines -join "`n")
     if ($text.Length -gt $MaxChars) { $text = $text.Substring(0, $MaxChars) }
     return $text
+}
+
+# ---------------------------------------------------------------- new interface files
+
+# The new interface is the WebView2 shell plus the pages it shows. A toolbox whose last update ran
+# an older copy of this script has the new version number but none of these files: that copy's
+# list did not know about ui\ and the shell, so it only replaced the .hta and the scripts. The
+# version comparison would then answer "up to date" forever, so the gap is measured here and one
+# more download fills it in, even though nothing about the version changes.
+#
+# Every entry is the place a 1.7.2+ release keeps it: the pages under ui\ and the shell at the
+# toolbox root. A copy that still has the shell under app\shell\ (1.5.0 - 1.7.1) counts as
+# missing on purpose - the root is the only place the .hta may run --run tasks from, so one
+# extra download moves the launcher there and the layout ends up as shipped.
+$shellFiles = @(
+    'ui\index.html'
+    'ui\style.css'
+    'ui\app.js'
+    'Toolbox.exe'
+    'WebView2Loader.dll'
+    'Microsoft.Web.WebView2.Core.dll'
+    'Microsoft.Web.WebView2.WinForms.dll'
+)
+
+function Get-ShellGap {
+    param([string]$Base)
+    $gap = New-Object System.Collections.Generic.List[string]
+    foreach ($rel in $shellFiles) {
+        if (-not (Test-Path -LiteralPath (Join-Path $Base $rel))) { $gap.Add($rel) }
+    }
+    return $gap
 }
 
 # ---------------------------------------------------------------- baidu pan share
@@ -512,13 +547,28 @@ try {
     Save-State
 
     $cmp = Compare-VersionText $S.remote $S.local
-    if ($cmp -le 0) {
-        # Same version or older: never download, that is the whole point of the check.
-        $S.status = 'latest'
-        if ($cmp -lt 0) { $S.status = 'local_newer' }
+    if ($cmp -lt 0) {
+        # Local ahead of the published one: never download, that would be a downgrade.
+        $S.status = 'local_newer'
         $S.msg = 'up_to_date'
         Save-State
         exit 0
+    }
+    # Same version normally means "nothing to do", but a missing new interface still needs one
+    # download (see $shellFiles above). Only the equal case qualifies: a local folder that is
+    # ahead of the published one must never be replaced by an older package.
+    $shellGap = @(Get-ShellGap $Root)
+    $gapMode = ($cmp -eq 0 -and $shellGap.Count -gt 0)
+    if ($cmp -eq 0 -and -not $gapMode) {
+        $S.status = 'latest'
+        $S.msg = 'up_to_date'
+        Save-State
+        exit 0
+    }
+    if ($gapMode) {
+        $S.gap = $shellGap.Count
+        $S.msg = 'shell_gap'
+        Save-State
     }
 
     # ---- what changed between the two versions
@@ -534,7 +584,10 @@ try {
     # The share can announce a version but cannot hand over the file: unless a package source
     # was named explicitly there is nothing to download, so say so and let the caller offer the
     # share link. Never pretend the update happened.
-    if ($S.source -eq 'cloud' -and -not $pkgExplicit) {
+    # A gap fill always has to download, so it is not handed over to the manual path even when
+    # only the share answered: the default GitHub package is the one that carries ui\ and app\shell\
+    # as well. A package that is still older is caught by the package_stale check below.
+    if ($S.source -eq 'cloud' -and -not $pkgExplicit -and -not $gapMode) {
         $S.status = 'manual'
         $S.msg = 'manual_update'
         Save-State
@@ -543,7 +596,7 @@ try {
 
     if ($Mode -eq 'check') {
         $S.status = 'available'
-        $S.msg = 'update_available'
+        if (-not $gapMode) { $S.msg = 'update_available' }
         Save-State
         exit 0
     }
@@ -637,7 +690,23 @@ try {
             try { Unblock-File -LiteralPath $dst -ErrorAction SilentlyContinue } catch { }
             $script:copied = $script:copied + 1
         } catch {
-            [void]$failed.Add($Rel + ': ' + $_.Exception.Message)
+            $err = $_
+            # The WebView2 shell exe cannot be overwritten while it runs, but Windows lets a
+            # running binary be renamed: park the old copy as .old and retry. The shell deletes
+            # leftover .old files the next time it starts.
+            $done = $false
+            if ($dst -match '\.(exe|dll)$' -and (Test-Path -LiteralPath $dst)) {
+                $old = $dst + '.old'
+                try {
+                    if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue }
+                    Move-Item -LiteralPath $dst -Destination $old -Force
+                    Copy-Item -LiteralPath $src -Destination $dst -Force
+                    try { Unblock-File -LiteralPath $dst -ErrorAction SilentlyContinue } catch { }
+                    $script:copied = $script:copied + 1
+                    $done = $true
+                } catch { $done = $false }
+            }
+            if (-not $done) { [void]$failed.Add($Rel + ': ' + $err.Exception.Message) }
         }
     }
 
@@ -651,6 +720,12 @@ try {
         elseif ($rel -match '^app\\ocr\\[^\\]+\.ps1$') { $take = $true }
         elseif ($low -eq 'app\ocr\ghost_texts.txt') { $take = $true }
         elseif ($low -eq 'app\ocr_tiku.txt') { $take = $true }
+        # New interface: the pages the WebView2 shell shows and the shell itself.
+        elseif ($rel -match '^ui\\[^\\]+\.(html|css|js)$') { $take = $true }
+        elseif ($rel -match '^app\\shell\\[^\\]+\.(exe|dll)$') { $take = $true }
+        # The launcher moved to the toolbox root in 1.7.2; only its own four names, never any
+        # other exe a package might carry at that level.
+        elseif ($rel -match '^(Toolbox\.exe|WebView2Loader\.dll|Microsoft\.Web\.WebView2\.(Core|WinForms)\.dll)$') { $take = $true }
         elseif ($rel -match '^[^\\]+\.md$') { $take = $true }
         elseif ($rel -match '^[^\\]+\.bat$') {
             # The packing button is a development tool and stays out of the payload; it marks
@@ -671,7 +746,7 @@ try {
         $S.detail = 'Could not replace: ' + ($failed -join ' | ')
     } else {
         $S.status = 'applied'
-        $S.msg = 'applied'
+        if ($gapMode) { $S.msg = 'shell_gap_filled' } else { $S.msg = 'applied' }
         $S.detail = ''
     }
     Save-State

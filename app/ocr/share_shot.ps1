@@ -16,6 +16,22 @@ $imgH = 0
 $clipped = 0
 $clip = 0
 
+# The new shell runs this script from the toolbox folder and passes paths relative to it. IE needs
+# a real file URL: file:///app/data/x.html is read as a network host and the page never arrives, so
+# every path is resolved against the current directory first. The classic HTA already passes absolute
+# paths, for which GetFullPath is a no-op.
+try {
+    $Html = [IO.Path]::GetFullPath($Html)
+    $Png = [IO.Path]::GetFullPath($Png)
+    $OutFile = [IO.Path]::GetFullPath($OutFile)
+    $pngDir = [IO.Path]::GetDirectoryName($Png)
+    if ($pngDir -and -not (Test-Path -LiteralPath $pngDir)) {
+        New-Item -ItemType Directory -Path $pngDir -Force | Out-Null
+    }
+} catch {
+    $msg = 'cannot resolve paths: ' + $_.Exception.Message
+}
+
 try {
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing

@@ -7,338 +7,704 @@
 <meta name="theme-color" content="#7b43f5">
 <title>梦幻工具箱移动版</title>
 <style>
-    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-    body {
-        font-family: "Microsoft YaHei", "PingFang SC", "Helvetica Neue", sans-serif;
-        font-size: 15px; background: linear-gradient(180deg, #f2f4f7, #ccd0d6); margin: 0; padding: 10px;
-        max-width: 600px; margin: 0 auto; -webkit-text-size-adjust: 100%; color: #2f353c;
-    }
-    .app-header { text-align: center; font-size: 20px; font-weight: bold; color: #3d444d; padding: 12px 0; }
-    .card { background: #fff; border: 1px solid #d9dce3; border-radius: 8px; padding: 14px; margin-bottom: 10px; }
-    .card-title { font-weight: bold; font-size: 16px; margin-bottom: 10px; color: #333; border-bottom: 1px solid #eef1f8; padding-bottom: 6px; }
-    .form-group { margin-bottom: 8px; }
-    .form-group label { display: block; font-size: 14px; font-weight: bold; color: #555; margin-bottom: 3px; }
-    .form-group input, .form-group select {
-        width: 100%; height: 40px; border: 1px solid #b0b6c3; border-radius: 4px;
-        padding: 0 8px; font-size: 15px; background: #fff;
-    }
-    .form-group input:focus, .form-group select:focus { border-color: #7b43f5; outline: none; }
-    .input-pair { display: flex; gap: 8px; margin-bottom: 8px; }
-    .input-pair .form-group { flex: 1; margin-bottom: 0; }
-    .btn-row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
-    .btn {
-        height: 42px; padding: 0 18px; border: none; border-radius: 4px;
-        background: linear-gradient(90deg, #7b43f5, #4895ef); color: #fff; font-size: 15px; font-weight: bold; cursor: pointer;
-        flex: 1; min-width: 80px;
-    }
-    .btn:active { background: linear-gradient(90deg, #5f33d8, #377cd8); }
-    .btn-danger { background: linear-gradient(90deg, #7b43f5, #4895ef); }
-    .btn-danger:active { background: linear-gradient(90deg, #5f33d8, #377cd8); }
-    .btn:disabled { background: linear-gradient(90deg, #d8dade, #c0c4ca); color: #9aa2ac; cursor: default; }
-    .btn-full { width: 100%; flex: none; }
-    .tip { color: #888; font-size: 13px; display: block; margin-top: 2px; }
-    /* 宝石 / 精魄灵石下拉：嵌在“1级…单价”标签里，按选项文字自适应，不套用输入框的 100% 宽 */
-    .form-group label .gem-kind { width: auto; height: 30px; padding: 0 2px; font-size: 13px; margin: 0 2px; vertical-align: middle; }
-    .result { color: #d35400; font-weight: bold; font-size: 14px; display: block; margin-top: 8px; line-height: 1.6; }
-    #goldResult, #xiuResult, #gemSumResult { margin-top: 8px; font-size: 13px; color: #70787f; }
-    #goldResult b, #xiuResult b, #gemSumResult b { color: #c0392b; }
-    #remindStatus { margin-top: 8px; font-size: 13px; color: #888; }
-    #remindStatus b { color: #2e8b57; }
-    .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin-top: 10px; }
-    table { border-collapse: collapse; width: 100%; min-width: 400px; background: transparent; }
-    th, td { border: 1px solid #c2c8d0; padding: 6px 8px; font-size: 14px; }
-    th { background-color: #6764f3; color: #ffffff; text-align: center; border-left-color: #6764f3; border-right-color: #6764f3; }
-    th.a1 { background: linear-gradient(90deg, #7b43f5, #7153f4); border-left-color: #7b43f5; border-right-color: #7153f4; }
-    th.a2 { background: linear-gradient(90deg, #7153f4, #6764f3); border-left-color: #7153f4; border-right-color: #6764f3; }
-    th.a3 { background: linear-gradient(90deg, #6764f3, #5c74f1); border-left-color: #6764f3; border-right-color: #5c74f1; }
-    th.a4 { background: linear-gradient(90deg, #5c74f1, #5285f0); border-left-color: #5c74f1; border-right-color: #5285f0; }
-    th.a5 { background: linear-gradient(90deg, #5285f0, #4895ef); border-left-color: #5285f0; border-right-color: #4895ef; }
-    th.g1 { background: linear-gradient(90deg, #7b43f5, #764bf4); border-left-color: #7b43f5; border-right-color: #764bf4; }
-    th.g2 { background: linear-gradient(90deg, #764bf4, #6e58f4); border-left-color: #764bf4; border-right-color: #6e58f4; }
-    th.g3 { background: linear-gradient(90deg, #6e58f4, #6764f3); border-left-color: #6e58f4; border-right-color: #6764f3; }
-    th.g4 { background: linear-gradient(90deg, #6764f3, #577cf1); border-left-color: #6764f3; border-right-color: #577cf1; }
-    th.g5 { background: linear-gradient(90deg, #577cf1, #4895ef); border-left-color: #577cf1; border-right-color: #4895ef; }
-    th.g6 { background: linear-gradient(90deg, #4895ef, #3ea3f0); border-left-color: #4895ef; border-right-color: #3ea3f0; }
-    th.h1 { background: linear-gradient(90deg, #7b43f5, #754cf4); border-left-color: #7b43f5; border-right-color: #754cf4; }
-    th.h2 { background: linear-gradient(90deg, #754cf4, #7055f4); border-left-color: #754cf4; border-right-color: #7055f4; }
-    th.h3 { background: linear-gradient(90deg, #7055f4, #6a5ef3); border-left-color: #7055f4; border-right-color: #6a5ef3; }
-    th.h4 { background: linear-gradient(90deg, #6a5ef3, #6467f2); border-left-color: #6a5ef3; border-right-color: #6467f2; }
-    th.h5 { background: linear-gradient(90deg, #6467f2, #5f71f2); border-left-color: #6467f2; border-right-color: #5f71f2; }
-    th.h6 { background: linear-gradient(90deg, #5f71f2, #597af1); border-left-color: #5f71f2; border-right-color: #597af1; }
-    th.h7 { background: linear-gradient(90deg, #597af1, #5383f0); border-left-color: #597af1; border-right-color: #5383f0; }
-    th.h8 { background: linear-gradient(90deg, #5383f0, #4e8cf0); border-left-color: #5383f0; border-right-color: #4e8cf0; }
-    th.h9 { background: linear-gradient(90deg, #4e8cf0, #4895ef); border-left-color: #4e8cf0; border-right-color: #4895ef; }
-    th.x1 { background: linear-gradient(90deg, #7b43f5, #616cf2); border-left-color: #7b43f5; border-right-color: #616cf2; }
-    th.x2 { background: linear-gradient(90deg, #616cf2, #4895ef); border-left-color: #616cf2; border-right-color: #4895ef; }
-    .xiu-table { min-width: 0; }
-    .xiu-table td.xiu-item { text-align: left; font-weight: bold; }
-    .xiu-table td.xiu-val { text-align: left; }
-    td { text-align: right; }
-    td.lv, td.num { text-align: center; }
-    td.lv { font-weight: bold; }
-    tr.alt { background-color: #f9fafc; }
-    .pet-block-title { margin-top: 12px; font-weight: bold; font-size: 14px; color: #555; }
-    .pet-note { margin-top: 6px; font-size: 12px; color: #888; line-height: 1.7; }
-    .ghost-note-title { margin-top: 8px; font-weight: bold; font-size: 12px; color: #555; }
-    .pet-score-table td { text-align: center; }
-    .pet-cnt { text-align: center; white-space: nowrap; }
-    .pet-cnt-btn { width: 26px; height: 26px; padding: 0; font-size: 15px; font-weight: bold; line-height: 1; border: 1px solid #b0b6c3; border-radius: 4px; background: #f2f4f6; color: #3d444d; vertical-align: middle; }
-    body.dark .pet-cnt-btn { background: #292d33; border-color: #3c424a; color: #d2d6da; }
-    .pet-cost-total { margin-left: 10px; font-size: 13px; color: #555; }
-    .pet-cost-total b { color: #c0392b; }
-    .pet-empty { text-align: center; color: #888; }
-    /* 多号切换页签：当前号高亮为主题渐变紫，其余为浅色小按钮 */
-    .pet-char-btn { width: 36px; height: 26px; padding: 0; font-size: 13px; font-weight: bold; line-height: 1; border: 1px solid #b0b6c3; border-radius: 4px; background: #f2f4f6; color: #3d444d; cursor: pointer; margin: 0 4px 2px 0; vertical-align: middle; }
-    .pet-char-btn.on { background: linear-gradient(90deg, #7b43f5, #4895ef); color: #fff; border-color: #7b43f5; }
-    td.pet-char-cell { text-align: center; font-weight: bold; color: #7b43f5; background: #e6e0fb; }
-    /* 汇总分层层级：号名行浅紫底 / 小计行浅黄底 / 全部号合计行紫底白字（与表头呼应） */
-    td.pet-subtotal { text-align: center; font-weight: bold; background: #fff3d6; }
-    td.pet-grand { text-align: center; font-weight: bold; color: #fff; background: linear-gradient(90deg, #7b43f5, #4895ef); }
-    /* 历史弹窗里号名行的小按钮：只回填这一个号 */
-    .pet-mini-btn { height: 20px; padding: 0 6px; margin-left: 6px; font-size: 11px; font-weight: normal; color: #3d444d; background-color: #eef0f3; border: 1px solid #a2a8b2; border-radius: 3px; cursor: pointer; vertical-align: middle; }
-    .pet-mini-btn:active { background-color: #dce0e6; }
-    body.dark .pet-mini-btn { color: #d2d6da; background-color: #292d33; border-color: #4a5058; }
-    body.dark .pet-mini-btn:active { background-color: #3c424a; }
-    /* 汇总矩阵：任务为行、号为列，窄屏横向滑动也能直接对比 5 个号 */
-    .pet-hist-mx th { padding: 4px 2px; font-size: 12px; white-space: nowrap; }
-    .pet-hist-mx td { padding: 4px 3px; font-size: 12px; white-space: nowrap; }
-    .pet-hist-mx td.pet-hist-none { color: #a2a8b2; }
-    body.dark .pet-hist-mx td.pet-hist-none { color: #5c646c; }
-    /* 明细表固定高度滚动区：超出约 5 条后内部滚动，避免掉长页面影响其他功能 */
-    .pet-detail-scroll { max-height: 210px; overflow-y: auto; }
-    /* 历史记录日历：有记录日期紫底白字可点，今天紫字标出 */
-    .pet-hist-cal { min-width: 0; }
-    .pet-hist-cal th { padding: 4px 2px; }
-    .pet-hist-cal td { padding: 4px 2px; text-align: center; font-size: 13px; }
-    .pet-hist-cal td.pet-hist-today { font-weight: bold; color: #7b43f5; }
-    .pet-hist-cal td.pet-hist-has { font-weight: bold; color: #fff; background: linear-gradient(90deg, #7b43f5, #4895ef); cursor: pointer; }
-    /* 历史记录查看弹窗：点击日历日期弹出该日汇总与明细 */
-    #petHistOverlay, #petCostOverlay, #petIoOverlay { position: fixed; left: 0; top: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.45); z-index: 1000; display: none; }
-    #petHistDialog, #petCostDialog, #petIoDialog {
-        position: fixed; left: 50%; transform: translateX(-50%);
-        width: 88%; max-width: 360px; z-index: 1001; display: none; box-sizing: border-box;
-        background: #fff; border: 1px solid #d9dce3; border-radius: 8px; padding: 14px;
-        box-shadow: 0 6px 24px rgba(0,0,0,0.25);
-    }
-    /* 历史弹窗按攻略弹窗的规则来：铺满可视区（手机端攻略弹窗就是全屏），正文自己滚 */
-    #petHistDialog { top: 2%; width: 96%; max-width: 760px; height: 92%; padding: 12px; flex-direction: column; }
-    #petHistDialog #petHistTitle { flex-shrink: 0; }
-    #petHistDialog .pet-cost-btns { flex-shrink: 0; }
-    #petHistTitle, #petCostTitle, #petIoTitle { font-weight: bold; font-size: 15px; color: #333; margin-bottom: 8px; }
-    #petHistBody { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
-    /* 常用操作常显，撤销与记录管理按需展开。 */
-    .pet-undo-btn { display: none; }
-    .pet-action-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
-    .pet-action-bar .btn { flex: none; }
-    .pet-secondary-btn { min-height: 36px; padding: 6px 12px; border: 1px solid #b0b6c3; border-radius: 4px; background: #f2f4f6; color: #3d444d; font-size: 13px; cursor: pointer; }
-    .pet-secondary-btn:active { background: #e6e9ed; }
-    .pet-tools { margin-top: 8px; padding: 10px; border: 1px solid #d9dce3; border-radius: 6px; background: #f9fafc; }
-    .pet-tool-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-    .pet-tool-row + .pet-tool-row { margin-top: 10px; padding-top: 10px; border-top: 1px solid #d9dce3; }
-    .pet-tool-label { width: 100%; font-size: 12px; color: #70787f; }
-    .pet-undo-option { display: inline-flex; align-items: center; min-height: 36px; font-size: 13px; cursor: pointer; }
-    .pet-undo-option input { width: 16px; height: 16px; margin: 0 6px 0 0; }
-    .pet-tools .pet-danger-btn { color: #a52f2b; border-color: #d7a3a0; background: transparent; }
-    .pet-cost-summary { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; padding: 10px 0; border-bottom: 1px solid #eef1f8; }
-    .pet-cost-summary .pet-cost-total { margin-left: 0; }
-    /* 本轮状态条：跨天续跑时变紫加粗，一眼看出不是今天新开的一轮 */
-    .pet-run-bar { margin-top: 8px; padding: 6px 10px; border: 1px solid #e2e6f0; border-radius: 6px; background: #f5f7fb; font-size: 13px; color: #5c646c; line-height: 1.6; }
-    .pet-run-bar-cont { border-color: #d5c8fb; background: #f5f1ff; color: #5b30c9; font-weight: bold; }
-    body.dark .pet-run-bar { border-color: #3c424a; background: #292d33; color: #aeb4bc; }
-    body.dark .pet-run-bar-cont { border-color: #5a4a90; background: #332d40; color: #c9b6ff; }
-    body.dark .pet-secondary-btn { background: #292d33; border-color: #4a5058; color: #d2d6da; }
-    body.dark .pet-secondary-btn:active { background: #3c424a; }
-    body.dark .pet-tools { background: #292d33; border-color: #3c424a; }
-    body.dark .pet-tool-row + .pet-tool-row, body.dark .pet-cost-summary { border-color: #3c424a; }
-    body.dark .pet-tool-label { color: #aeb4bc; }
-    body.dark .pet-tools .pet-danger-btn { color: #f0a09b; border-color: #83534f; background: transparent; }
-    .btn.pet-hist-danger, .btn-clear-hist.pet-hist-danger, body.dark .btn.pet-hist-danger, body.dark .btn-clear-hist.pet-hist-danger { background: #b83a36; color: #fff; }
-    .btn.pet-hist-danger:active, .btn-clear-hist.pet-hist-danger:active { background: #922d2a; }
-    /* 宠环成本录入弹窗：点击 + 时弹出，登记本次成本（万梦幻币，非必填） */
-    #petCostDialog { top: 28%; }
-    .pet-cost-note { margin-top: 4px; font-size: 12px; color: #888; }
-    /* 历史记录导入/导出弹窗：与工具箱通用的行格式文本交换介质 */
-    #petIoDialog { top: 8%; width: 92%; max-width: 380px; }
-    #petIoTitle { margin-bottom: 4px; }
-    #petIoText { width: 100%; height: 180px; margin-top: 6px; font-size: 12px; font-family: Consolas, "Courier New", monospace; border: 1px solid #b0b6c3; border-radius: 4px; box-sizing: border-box; padding: 6px; background: #f6f7f9; color: #333; }
-    body.dark #petIoOverlay, body.dark #petHistOverlay, body.dark #petCostOverlay { background: rgba(0,0,0,0.6); }
-    body.dark #petIoDialog, body.dark #petHistDialog, body.dark #petCostDialog { background: #2b2f35; border-color: #3c424a; }
-    body.dark #petIoTitle, body.dark #petHistTitle, body.dark #petCostTitle { color: #aeb4bc; }
-    body.dark #petIoText { background: #292d33; border-color: #3c424a; color: #d2d6da; }
-    .pet-cost-btns { display: flex; gap: 8px; margin-top: 12px; }
-    /* 宝石成本多选：选择模式下“单个成本”单元格可点击，选中高亮并可填写个数 */
-    .pick-mode td.cost { cursor: pointer; }
-    td.cost.picked { background: #ffd76e; font-weight: bold; }
-    body.dark td.cost.picked { background: #6b5210; }
-    td.cost input.gem-qty { width: 58px; height: 26px; padding: 0 4px; text-align: center; font-size: 13px; font-weight: normal; border: 1px solid #b0b6c3; border-radius: 4px; box-sizing: border-box; }
-    .pick-mode td.cost input.gem-qty { cursor: text; }
-    body.dark td.cost input.gem-qty { background: #292d33; border-color: #3c424a; color: #d2d6da; }
-    .gem-result-toggle { display: flex; justify-content: space-between; align-items: center; cursor: pointer; font-weight: bold; font-size: 14px; color: #555; margin-top: 10px; padding-top: 8px; border-top: 1px solid #eef1f8; }
-    body.dark .gem-result-toggle { color: #aeb4bc; border-top-color: #3c424a; }
-    .history-header { margin-top: 12px; font-weight: bold; font-size: 15px; color: #555; padding-bottom: 6px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
-    .history-header select { width: 55px; height: 30px; border: 1px solid #b0b6c3; border-radius: 4px; font-size: 13px; }
-    .history-header .unit { font-weight: normal; font-size: 12px; color: #888; }
-    .btn-clear-hist { background: linear-gradient(90deg, #7b43f5, #4895ef); color: #fff; font-weight: bold; border: none; padding: 4px 10px; border-radius: 4px; font-size: 12px; cursor: pointer; }
-    .hist-del-btn { background: linear-gradient(90deg, #7b43f5, #4895ef); color: #fff; font-weight: bold; border: none; padding: 2px 8px; border-radius: 3px; cursor: pointer; font-size: 12px; }
-    .history-table tr.row-current { background-color: #fff8e1; }
-    .history-table td.hist-time { text-align: center; white-space: nowrap; font-size: 12px; color: #888; }
-    .history-table td.hist-info { text-align: left; font-size: 13px; }
-    .history-table td.hist-del { text-align: center; }
-    .history-table td.current-tag { text-align: center; font-weight: bold; color: #d35400; font-size: 13px; }
-    .history-table td.hist-tag { text-align: center; color: #888; font-size: 12px; }
-    /* 主题切换开关 */
-    .theme-toggle-row { display: flex; justify-content: flex-end; align-items: center; padding: 0 6px 6px; }
-    .theme-toggle { display: inline-flex; align-items: center; cursor: pointer; user-select: none; -webkit-user-select: none; }
-    .theme-toggle-chk { display: none; }
-    .theme-toggle-track {
-        display: inline-block; width: 44px; height: 24px; position: relative; vertical-align: middle;
-        background: linear-gradient(90deg, #d4d8de, #b4bac4); border-radius: 12px;
-        transition: background 0.25s;
-    }
-    .theme-toggle-chk:checked + .theme-toggle-track { background: linear-gradient(90deg, #7b43f5, #4895ef); }
-    .theme-toggle-knob {
-        display: block; width: 20px; height: 20px; position: absolute; top: 2px; left: 2px;
-        background: #ffffff; border-radius: 50%; box-shadow: 0 1px 3px rgba(0,0,0,0.3);
-        transition: left 0.25s;
-    }
-    .theme-toggle-chk:checked + .theme-toggle-track .theme-toggle-knob { left: 22px; }
-    .theme-toggle-txt { font-size: 12px; color: #3d444d; margin-left: 6px; vertical-align: middle; font-weight: bold; }
-    /* 夜间主题 */
-    body.dark { background: linear-gradient(180deg, #2b2f35, #22262b); color: #c6cad0; }
-    body.dark .app-header { color: #aeb4bc; }
-    body.dark .card { background: rgba(43,47,53,0.78); border-color: #3c424a; }
-    body.dark .card-title { color: #aeb4bc; border-bottom-color: #3c424a; }
-    body.dark .form-group label { color: #aeb4bc; }
-    body.dark .form-group input, body.dark .form-group select { background: #292d33; border-color: #3c424a; color: #d2d6da; }
-    body.dark .form-group input:focus, body.dark .form-group select:focus { border-color: #7b43f5; }
-    body.dark .btn { background: linear-gradient(90deg, #8b5cf6, #5ba8f5); }
-    body.dark .btn:active { background: linear-gradient(90deg, #7042e0, #4690e8); }
-    body.dark .btn:disabled { background: linear-gradient(90deg, #3c4046, #2e3238); color: #767e86; }
-    body.dark .tip { color: #7c828a; }
-    body.dark #remindStatus { color: #7c828a; }
-    body.dark #remindStatus b { color: #4ecca3; }
-    body.dark #goldResult, body.dark #xiuResult, body.dark #gemSumResult { color: #7c828a; }
-    body.dark #goldResult b, body.dark #xiuResult b, body.dark #gemSumResult b { color: #f0a050; }
-    body.dark th, body.dark td { border-color: #3c424a; }
-    body.dark td { color: #b6bcc2; }
-    body.dark th { background-color: #787af6; border-left-color: #787af6; border-right-color: #787af6; }
-    body.dark th.a1 { background: linear-gradient(90deg, #8b5cf6, #816bf6); border-left-color: #8b5cf6; border-right-color: #816bf6; }
-    body.dark th.a2 { background: linear-gradient(90deg, #816bf6, #787af6); border-left-color: #816bf6; border-right-color: #787af6; }
-    body.dark th.a3 { background: linear-gradient(90deg, #787af6, #6e8af5); border-left-color: #787af6; border-right-color: #6e8af5; }
-    body.dark th.a4 { background: linear-gradient(90deg, #6e8af5, #6599f5); border-left-color: #6e8af5; border-right-color: #6599f5; }
-    body.dark th.a5 { background: linear-gradient(90deg, #6599f5, #5ba8f5); border-left-color: #6599f5; border-right-color: #5ba8f5; }
-    body.dark th.g1 { background: linear-gradient(90deg, #8b5cf6, #8664f6); border-left-color: #8b5cf6; border-right-color: #8664f6; }
-    body.dark th.g2 { background: linear-gradient(90deg, #8664f6, #7f6ff6); border-left-color: #8664f6; border-right-color: #7f6ff6; }
-    body.dark th.g3 { background: linear-gradient(90deg, #7f6ff6, #787af6); border-left-color: #7f6ff6; border-right-color: #787af6; }
-    body.dark th.g4 { background: linear-gradient(90deg, #787af6, #6991f5); border-left-color: #787af6; border-right-color: #6991f5; }
-    body.dark th.g5 { background: linear-gradient(90deg, #6991f5, #5ba8f5); border-left-color: #6991f5; border-right-color: #5ba8f5; }
-    body.dark th.g6 { background: linear-gradient(90deg, #5ba8f5, #52aef5); border-left-color: #5ba8f5; border-right-color: #52aef5; }
-    body.dark th.h1 { background: linear-gradient(90deg, #8b5cf6, #8664f6); border-left-color: #8b5cf6; border-right-color: #8664f6; }
-    body.dark th.h2 { background: linear-gradient(90deg, #8664f6, #806df6); border-left-color: #8664f6; border-right-color: #806df6; }
-    body.dark th.h3 { background: linear-gradient(90deg, #806df6, #7b75f6); border-left-color: #806df6; border-right-color: #7b75f6; }
-    body.dark th.h4 { background: linear-gradient(90deg, #7b75f6, #767ef6); border-left-color: #7b75f6; border-right-color: #767ef6; }
-    body.dark th.h5 { background: linear-gradient(90deg, #767ef6, #7086f5); border-left-color: #767ef6; border-right-color: #7086f5; }
-    body.dark th.h6 { background: linear-gradient(90deg, #7086f5, #6b8ff5); border-left-color: #7086f5; border-right-color: #6b8ff5; }
-    body.dark th.h7 { background: linear-gradient(90deg, #6b8ff5, #6697f5); border-left-color: #6b8ff5; border-right-color: #6697f5; }
-    body.dark th.h8 { background: linear-gradient(90deg, #6697f5, #60a0f5); border-left-color: #6697f5; border-right-color: #60a0f5; }
-    body.dark th.h9 { background: linear-gradient(90deg, #60a0f5, #5ba8f5); border-left-color: #60a0f5; border-right-color: #5ba8f5; }
-    body.dark th.x1 { background: linear-gradient(90deg, #8b5cf6, #7382f5); border-left-color: #8b5cf6; border-right-color: #7382f5; }
-    body.dark th.x2 { background: linear-gradient(90deg, #7382f5, #5ba8f5); border-left-color: #7382f5; border-right-color: #5ba8f5; }
-    body.dark .xiu-table td.xiu-item { color: #aeb4bc; }
-    body.dark tr.alt { background-color: #2c3038; }
-    body.dark .pet-block-title { color: #aeb4bc; }
-    body.dark .pet-note { color: #7c828a; }
-    body.dark .ghost-note-title { color: #aeb4bc; }
-    body.dark .pet-cost-total { color: #aeb4bc; }
-    body.dark .pet-cost-total b { color: #f0a050; }
-    body.dark .pet-empty { color: #7c828a; }
-    body.dark .pet-char-btn { background: #292d33; border-color: #3c424a; color: #d2d6da; }
-    body.dark .pet-char-btn.on { background: linear-gradient(90deg, #8b5cf6, #5ba8f5); border-color: #8b5cf6; }
-    body.dark td.pet-char-cell { color: #8b5cf6; background: #37324d; }
-    body.dark td.pet-subtotal { background: #453a1e; }
-    body.dark td.pet-grand { background: linear-gradient(90deg, #8b5cf6, #5ba8f5); }
-    body.dark .pet-hist-cal td.pet-hist-today { color: #8b5cf6; }
-    body.dark .pet-hist-cal td.pet-hist-has { background: linear-gradient(90deg, #8b5cf6, #5ba8f5); }
-    body.dark .pet-cost-note { color: #7c828a; }
-    body.dark .history-header { color: #aeb4bc; }
-    body.dark .history-table tr.row-current { background-color: #453a1e; }
-    body.dark .history-table td.hist-time { color: #7c828a; }
-    body.dark .history-table td.hist-info { color: #a6adb4; }
-    body.dark .history-table td.current-tag { color: #f0a050; }
-    body.dark .history-table td.hist-tag { color: #7c828a; }
-    body.dark .theme-toggle-txt { color: #aeb4bc; }
-    body.dark .result { color: #f0a050; }
-    @media (max-width: 380px) { .input-pair { flex-direction: column; gap: 6px; } }
-    /* 神器任务攻略 */
-    .sq-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
-    .sq-group { flex-basis: 100%; margin-top: 6px; padding: 4px 10px; border-radius: 4px; color: #ffffff; font-weight: bold; font-size: 13px; background: linear-gradient(90deg, #4895ef, #7b43f5); }
-    body.dark .sq-group { background: linear-gradient(90deg, #5ba8f5, #8b5cf6); }
-    .sq-toggle { float: right; color: #7b43f5; font-size: 18px; font-weight: bold; }
-    body.dark .sq-toggle { color: #8b5cf6; }
-    .sq-card-toggle { cursor: pointer; }
-    .sq-link {
-        padding: 8px 12px; border-radius: 4px; color: #ffffff; font-weight: bold; font-size: 13px;
-        background: linear-gradient(90deg, #7b43f5, #4895ef); cursor: pointer;
-    }
-    .sq-link:active { background: linear-gradient(90deg, #5f33d8, #377cd8); }
-    #sqOverlay { position: fixed; left: 0; top: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.45); z-index: 900; display: none; }
-    #sqDialog {
-        position: fixed; left: 0; top: 0;
-        width: 100%; height: 100%; z-index: 901; display: none; flex-direction: column;
-        background: #fff; border-radius: 0; padding: 10px; box-sizing: border-box;
-    }
-    .sq-dialog-head { display: flex; align-items: center; margin-bottom: 8px; gap: 6px; flex-shrink: 0; }
-    #sqDialogTitle { flex: 1; font-weight: bold; font-size: 15px; color: #333; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .sq-dialog-btn {
-        height: 32px; padding: 0 10px; border: none; border-radius: 4px; color: #fff; font-size: 12px; font-weight: bold; cursor: pointer;
-        background: linear-gradient(90deg, #7b43f5, #4895ef); flex-shrink: 0;
-    }
-    .sq-dialog-btn:active { background: linear-gradient(90deg, #5f33d8, #377cd8); }
-    #sqFrame { flex: 1; width: 100%; border: 1px solid #d9dce3; border-radius: 4px; background: #fff; }
-    body.dark .sq-link { background: linear-gradient(90deg, #8b5cf6, #5ba8f5); }
-    body.dark #sqOverlay { background: rgba(0,0,0,0.6); }
-    body.dark #sqDialog { background: #2b2f35; }
-    body.dark #sqDialogTitle { color: #aeb4bc; }
-    body.dark #sqFrame { border-color: #3c424a; }
-    /* 题库速查（科举/副本答题）：题目答格式与电脑版 ocr_tiku.txt 互通 */
-    .tiku-input {
-        width: 100%; box-sizing: border-box; padding: 8px; font-size: 15px; font-family: inherit;
-        border: 1px solid #b0b6c3; border-radius: 4px; background: #fff; color: #333; resize: vertical;
-    }
-    .tiku-input:focus { border-color: #7b43f5; outline: none; }
-    #txtTikuQuery { min-height: 64px; }
-    #txtTikuData { min-height: 150px; margin-top: 6px; font-size: 12px; font-family: Consolas, "Courier New", monospace; }
-    .tiku-answer { margin-top: 10px; padding: 10px 12px; border: 1px solid #ded4fb; border-radius: 6px; background: #f5f1ff; font-size: 15px; line-height: 1.6; }
-    .tiku-answer b { font-size: 18px; color: #c0392b; }
-    /* 题目用与红色答案不同的蓝色（命中多条时便于区分），命中的关键词再叠一层黄色底纹 */
-    .tiku-answer .tiku-q { margin-top: 6px; font-size: 13px; color: #1565c0; font-weight: 600; word-break: break-all; }
-    .tiku-answer .tiku-hl { background: #ffe08a; color: #7a4a00; padding: 0 1px; border-radius: 2px; font-weight: 700; }
-    .tiku-answer .tiku-alt { font-size: 12px; color: #888; line-height: 1.7; }
-    .tiku-answer .tiku-altq { color: #1565c0; }
-    .tiku-answer .tiku-meta { margin-top: 4px; font-size: 12px; color: #888; }
-    .tiku-miss { margin-top: 10px; font-size: 13px; color: #888; line-height: 1.7; }
-    body.dark .tiku-input { background: #292d33; border-color: #3c424a; color: #d2d6da; }
-    body.dark .tiku-answer { background: #312a45; border-color: #4a3f6b; }
-    body.dark .tiku-answer b { color: #f0a050; }
-    body.dark .tiku-answer .tiku-q, body.dark .tiku-answer .tiku-altq { color: #7cc4ff; }
-    body.dark .tiku-answer .tiku-hl { background: #6b5216; color: #ffe08a; }
-    body.dark .tiku-answer .tiku-meta, body.dark .tiku-answer .tiku-alt, body.dark .tiku-miss { color: #aeb4bc; }
-    /* 捉鬼省眼：规律表不受全局表格 400px 最小宽限制，否则会撑破卡片 */
-    .ghost-rule { min-width: 0; }
-    .ghost-rule td { text-align: left; }
-    /* 捉鬼省眼地图：底图 + 四块遮罩围出 ±50 窗口 + 高概率象限红块 + 假坐标点 */
-    .ghost-map { position: relative; width: 100%; margin: 8px 0; overflow: hidden; background: #1b1b1b; display: none; }
-    .ghost-map-on { display: block; }
-    .ghost-map img { display: block; }
-    .ghost-map .ghost-dim { position: absolute; background: rgba(50, 50, 50, 0.72); }
-    .ghost-map .ghost-win { position: absolute; border: 2px solid #9aa0a6; box-sizing: border-box; }
-    .ghost-map .ghost-red { position: absolute; background: rgba(255, 0, 0, 0.42); }
-    .ghost-map .ghost-dot { position: absolute; width: 9px; height: 9px; background: #FF5722; border: 1px solid #ffffff; }
-    .ghost-map-off:before { content: '底图加载失败（需联网），按范围框找即可'; position: absolute; left: 0; right: 0; top: 6px; text-align: center; color: #ffffff; font-size: 12px; z-index: 3; }
+/* 移动版皮肤：与桌面新界面（ui\style.css）共用一套设计 token。
+   只换样式层，DOM 与脚本不动；浅色为默认（手机白天更常看），body.dark 切到桌面端的深色 token。 */
+:root {
+    --bg: #eef1f6;
+    --bg-soft: #e6eaf1;
+    --card: #ffffff;
+    --card-2: #f5f7fb;
+    --line: rgba(20, 30, 50, .10);
+    --line-strong: rgba(20, 30, 50, .18);
+    --text: #22262e;
+    --text-dim: #5d6675;
+    --text-mute: #8a929f;
+    --accent: #7b43f5;
+    --accent-2: #4895ef;
+    --accent-soft: rgba(123, 67, 245, .10);
+    --ok: #38b48a;
+    --warn: #d9a13b;
+    --err: #d9534f;
+    --shadow: 0 6px 18px rgba(30, 45, 75, .08);
+    --radius: 14px;
+    --radius-sm: 10px;
+    --head: linear-gradient(180deg, #5b46c9, #43379c);
+}
+
+body.dark {
+    --bg: #16191f;
+    --bg-soft: #1b1f27;
+    --card: #1d222b;
+    --card-2: #232935;
+    --line: rgba(255, 255, 255, .07);
+    --line-strong: rgba(255, 255, 255, .14);
+    --text: #e8eaee;
+    --text-dim: #9aa3b2;
+    --text-mute: #6b7484;
+    --accent-soft: rgba(123, 67, 245, .16);
+    --shadow: 0 8px 22px rgba(0, 0, 0, .32);
+    --head: linear-gradient(180deg, #6a52e0, #4c3fb0);
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+body {
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+    font-size: 15px;
+    line-height: 1.55;
+    color: var(--text);
+    margin: 0;
+    padding: 12px 12px 24px;
+    max-width: 600px;
+    margin: 0 auto;
+    -webkit-text-size-adjust: 100%;
+    -webkit-font-smoothing: antialiased;
+    background:
+        radial-gradient(520px 200px at 8% -8%, rgba(123, 67, 245, .20), transparent 62%),
+        radial-gradient(420px 180px at 96% -12%, rgba(72, 149, 239, .16), transparent 64%),
+        var(--bg);
+    min-height: 100vh;
+}
+
+/* 顶栏：渐变小方块 + 标题 + 版本胶囊，和新界面标题栏同一语言 */
+.app-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 2px 12px;
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--text);
+    letter-spacing: .2px;
+}
+
+.app-logo {
+    width: 18px;
+    height: 18px;
+    border-radius: 6px;
+    flex: 0 0 auto;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, .14) inset, 0 4px 12px rgba(123, 67, 245, .38);
+}
+
+.app-badge {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-dim);
+    padding: 2px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--line-strong);
+    background: var(--card-2);
+}
+
+/* 卡片：白底 + 细边 + 大圆角，标题前一条渐变竖条 */
+.card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 16px;
+    margin-bottom: 12px;
+    box-shadow: var(--shadow);
+}
+
+.card-title {
+    display: flex;
+    align-items: center;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text);
+    margin-bottom: 14px;
+}
+
+.card-title::before {
+    content: "";
+    width: 3px;
+    height: 13px;
+    margin-right: 8px;
+    border-radius: 2px;
+    flex: 0 0 auto;
+    background: linear-gradient(180deg, var(--accent), var(--accent-2));
+}
+
+/* ---------------- 表单 ---------------- */
+
+.form-group { margin-bottom: 12px; }
+
+.form-group label {
+    display: block;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-dim);
+    margin-bottom: 6px;
+}
+
+.form-group input, .form-group select {
+    width: 100%;
+    height: 40px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    padding: 0 12px;
+    font: inherit;
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+    background: var(--card-2);
+    outline: none;
+    transition: border-color .15s ease, box-shadow .15s ease;
+}
+
+.form-group input:focus, .form-group select:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.form-group label .gem-kind {
+    width: auto;
+    height: 30px;
+    padding: 0 4px;
+    font-size: 13px;
+    margin: 0 2px;
+    vertical-align: middle;
+}
+
+.input-pair { display: flex; gap: 10px; margin-bottom: 12px; }
+.input-pair .form-group { flex: 1; margin-bottom: 0; min-width: 0; }
+
+.btn-row { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+
+.btn {
+    height: 42px;
+    padding: 0 18px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    color: #fff;
+    font: inherit;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+    flex: 1;
+    min-width: 84px;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    box-shadow: 0 6px 16px rgba(123, 67, 245, .28);
+    transition: transform .12s ease, box-shadow .15s ease, opacity .15s ease;
+}
+
+.btn:active { transform: translateY(1px); box-shadow: 0 3px 10px rgba(123, 67, 245, .3); }
+
+.btn-danger {
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    box-shadow: 0 6px 16px rgba(123, 67, 245, .28);
+}
+
+.btn:disabled {
+    background: var(--card-2);
+    border: 1px solid var(--line);
+    color: var(--text-mute);
+    box-shadow: none;
+    cursor: default;
+    transform: none;
+}
+
+.btn-full { width: 100%; flex: none; }
+
+.tip { color: var(--text-mute); font-size: 12px; display: block; margin-top: 2px; }
+
+/* 结果：浅紫底面板，数字用强调蓝，取代原来大段橙色文字 */
+.result {
+    display: block;
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: var(--radius-sm);
+    border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+    background: var(--accent-soft);
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.7;
+}
+
+#goldResult, #xiuResult, #gemSumResult { margin-top: 10px; font-size: 13px; color: var(--text-dim); }
+#goldResult b, #xiuResult b, #gemSumResult b { color: var(--accent-2); }
+#remindStatus { margin-top: 10px; font-size: 13px; color: var(--text-mute); }
+#remindStatus b { color: var(--ok); }
+
+/* ---------------- 表格 ---------------- */
+
+.table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    margin-top: 12px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line);
+}
+
+table { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 400px; font-variant-numeric: tabular-nums; }
+
+th, td { padding: 9px 10px; font-size: 13px; border-top: 1px solid var(--line); }
+
+th {
+    padding: 10px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .3px;
+    color: #fff;
+    text-align: center;
+    white-space: nowrap;
+    background: var(--head);
+    border-top: 0;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+}
+
+td { text-align: right; color: var(--text); background: var(--card); }
+.xiu-table { min-width: 0; }
+.xiu-table td.xiu-item { text-align: left; font-weight: 700; }
+.xiu-table td.xiu-val { text-align: left; }
+td.lv, td.num { text-align: center; }
+td.lv { font-weight: 700; }
+tr.alt td { background: var(--bg-soft); }
+th.a1, th.a2, th.a3, th.a4, th.a5,
+th.g1, th.g2, th.g3, th.g4, th.g5, th.g6,
+th.h1, th.h2, th.h3, th.h4, th.h5, th.h6, th.h7, th.h8, th.h9,
+th.x1, th.x2 { background: var(--head); }
+
+/* ---------------- 宠环任务 ---------------- */
+
+.pet-block-title { margin-top: 14px; font-weight: 700; font-size: 13px; color: var(--text-dim); }
+.pet-note { margin-top: 6px; font-size: 12px; color: var(--text-mute); line-height: 1.7; }
+.ghost-note-title { margin-top: 10px; font-weight: 700; font-size: 12px; color: var(--text-dim); }
+.pet-score-table td { text-align: center; }
+.pet-cnt { text-align: center; white-space: nowrap; }
+
+.pet-cnt-btn {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1;
+    border: 1px solid var(--line-strong);
+    border-radius: 9px;
+    background: var(--card-2);
+    color: var(--text-dim);
+    vertical-align: middle;
+}
+
+.pet-cost-total { margin-left: 10px; font-size: 13px; color: var(--text-dim); }
+.pet-cost-total b { color: var(--accent-2); }
+.pet-empty { text-align: center; color: var(--text-mute); }
+
+.pet-char-btn {
+    width: 38px;
+    height: 28px;
+    padding: 0;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    background: var(--card-2);
+    color: var(--text-dim);
+    cursor: pointer;
+    margin: 0 6px 4px 0;
+    vertical-align: middle;
+}
+
+.pet-char-btn.on {
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    border-color: transparent;
+    color: #fff;
+}
+
+td.pet-char-cell { text-align: center; font-weight: 700; color: var(--accent); background: var(--accent-soft); }
+td.pet-subtotal { text-align: center; font-weight: 700; background: color-mix(in srgb, var(--warn) 18%, var(--card)); }
+td.pet-grand { text-align: center; font-weight: 700; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
+
+.pet-mini-btn {
+    height: 22px;
+    padding: 0 8px;
+    margin-left: 6px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-dim);
+    background: var(--card-2);
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    cursor: pointer;
+    vertical-align: middle;
+}
+
+.pet-mini-btn:active { background: var(--accent-soft); border-color: var(--accent); }
+
+.pet-hist-mx th { padding: 6px 4px; font-size: 12px; white-space: nowrap; }
+.pet-hist-mx td { padding: 6px 5px; font-size: 12px; white-space: nowrap; }
+.pet-hist-mx td.pet-hist-none { color: var(--text-mute); }
+.pet-detail-scroll { max-height: 220px; overflow-y: auto; }
+
+.pet-hist-cal { min-width: 0; }
+.pet-hist-cal th { padding: 6px 2px; }
+.pet-hist-cal td { padding: 6px 2px; text-align: center; font-size: 13px; background: var(--card); }
+.pet-hist-cal td.pet-hist-today { font-weight: 700; color: var(--accent); }
+.pet-hist-cal td.pet-hist-has {
+    font-weight: 700;
+    color: #fff;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+/* ---------------- 弹窗 ---------------- */
+
+#petHistOverlay, #petCostOverlay, #petIoOverlay {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(8, 10, 14, .48);
+    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
+    z-index: 1000;
+    display: none;
+}
+
+#petHistDialog, #petCostDialog, #petIoDialog {
+    position: fixed;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 88%;
+    max-width: 360px;
+    z-index: 1001;
+    display: none;
+    box-sizing: border-box;
+    background: var(--card);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    padding: 16px;
+    box-shadow: var(--shadow);
+}
+
+#petHistDialog { top: 2%; width: 96%; max-width: 760px; height: 92%; padding: 14px; flex-direction: column; }
+#petHistDialog #petHistTitle { flex-shrink: 0; }
+#petHistDialog .pet-cost-btns { flex-shrink: 0; }
+#petHistTitle, #petCostTitle, #petIoTitle { font-weight: 700; font-size: 15px; color: var(--text); margin-bottom: 8px; }
+#petHistBody { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+
+.pet-undo-btn { display: none; }
+.pet-action-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.pet-action-bar .btn { flex: none; height: 38px; font-size: 13px; }
+
+.pet-secondary-btn {
+    min-height: 36px;
+    padding: 6px 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--card-2);
+    color: var(--text-dim);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.pet-secondary-btn:active { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
+
+.pet-tools {
+    margin-top: 10px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--card-2);
+}
+
+.pet-tool-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.pet-tool-row + .pet-tool-row { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.pet-tool-label { width: 100%; font-size: 12px; color: var(--text-mute); }
+.pet-undo-option { display: inline-flex; align-items: center; min-height: 36px; font-size: 13px; cursor: pointer; color: var(--text-dim); }
+.pet-undo-option input { width: 16px; height: 16px; margin: 0 6px 0 0; accent-color: var(--accent); }
+.pet-tools .pet-danger-btn { color: var(--err); border-color: color-mix(in srgb, var(--err) 45%, var(--line)); background: transparent; }
+
+.pet-cost-summary { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.pet-cost-summary .pet-cost-total { margin-left: 0; }
+
+.pet-run-bar {
+    margin-top: 10px;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--card-2);
+    font-size: 13px;
+    color: var(--text-dim);
+    line-height: 1.6;
+}
+
+.pet-run-bar-cont {
+    border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 700;
+}
+
+.btn.pet-hist-danger, .btn-clear-hist.pet-hist-danger { background: var(--err); box-shadow: 0 6px 16px rgba(217, 83, 79, .28); }
+.btn.pet-hist-danger:active, .btn-clear-hist.pet-hist-danger:active { background: #b8433f; }
+
+#petCostDialog { top: 28%; }
+.pet-cost-note { margin-top: 4px; font-size: 12px; color: var(--text-mute); }
+#petIoDialog { top: 8%; width: 92%; max-width: 380px; max-height: 84%; overflow-y: auto; }
+#petIoTitle { margin-bottom: 4px; }
+#petIoNote { margin-bottom: 6px; white-space: pre-line; }
+
+#petIoText {
+    width: 100%;
+    height: 180px;
+    margin-top: 6px;
+    font-size: 12px;
+    font-family: Consolas, "Courier New", monospace;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    box-sizing: border-box;
+    padding: 8px;
+    background: var(--card-2);
+    color: var(--text);
+    outline: none;
+}
+
+#petIoText:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.pet-cost-btns { display: flex; gap: 8px; margin-top: 14px; }
+
+/* ---------------- 宝石多选 ---------------- */
+
+.pick-mode td.cost { cursor: pointer; }
+td.cost.picked { background: var(--accent-soft); font-weight: 700; box-shadow: inset 0 0 0 1px var(--accent); }
+
+td.cost input.gem-qty {
+    width: 58px;
+    height: 28px;
+    padding: 0 4px;
+    text-align: center;
+    font-size: 13px;
+    border: 1px solid var(--accent);
+    border-radius: 7px;
+    background: var(--card);
+    color: var(--text);
+    box-sizing: border-box;
+}
+
+.pick-mode td.cost input.gem-qty { cursor: text; }
+
+.gem-result-toggle {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    cursor: pointer;
+    font-weight: 700;
+    font-size: 14px;
+    color: var(--text-dim);
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+}
+
+/* ---------------- 历史记录 ---------------- */
+
+.history-header {
+    margin-top: 14px;
+    font-weight: 700;
+    font-size: 14px;
+    color: var(--text-dim);
+    padding-bottom: 8px;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.history-header select {
+    width: 58px;
+    height: 32px;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    font-size: 13px;
+    background: var(--card-2);
+    color: var(--text);
+}
+
+.history-header .unit { font-weight: 400; font-size: 12px; color: var(--text-mute); }
+
+.btn-clear-hist, .hist-del-btn {
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    color: #fff;
+    font-weight: 600;
+    border: 0;
+    border-radius: 999px;
+    cursor: pointer;
+}
+
+.btn-clear-hist { padding: 5px 12px; font-size: 12px; }
+.hist-del-btn { padding: 3px 10px; font-size: 12px; }
+.history-table tr.row-current td { background: var(--accent-soft); }
+.history-table td.hist-time { text-align: center; white-space: nowrap; font-size: 12px; color: var(--text-mute); }
+.history-table td.hist-info { text-align: left; font-size: 13px; }
+.history-table td.hist-del { text-align: center; }
+.history-table td.current-tag { text-align: center; font-weight: 700; color: var(--accent); font-size: 13px; }
+.history-table td.hist-tag { text-align: center; color: var(--text-mute); font-size: 12px; }
+
+/* ---------------- 主题开关 ---------------- */
+
+.theme-toggle-row { display: flex; justify-content: flex-end; align-items: center; padding: 0 2px 10px; }
+.theme-toggle { display: inline-flex; align-items: center; cursor: pointer; user-select: none; -webkit-user-select: none; }
+.theme-toggle-chk { display: none; }
+
+.theme-toggle-track {
+    display: inline-block;
+    width: 44px;
+    height: 24px;
+    position: relative;
+    vertical-align: middle;
+    background: var(--line-strong);
+    border-radius: 999px;
+    transition: background .25s;
+}
+
+.theme-toggle-chk:checked + .theme-toggle-track { background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
+
+.theme-toggle-knob {
+    display: block;
+    width: 18px;
+    height: 18px;
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    background: #fff;
+    border-radius: 50%;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .28);
+    transition: left .25s;
+}
+
+.theme-toggle-chk:checked + .theme-toggle-track .theme-toggle-knob { left: 23px; }
+.theme-toggle-txt { font-size: 12px; color: var(--text-dim); margin-left: 8px; vertical-align: middle; font-weight: 600; }
+
+@media (max-width: 380px) { .input-pair { flex-direction: column; gap: 8px; } }
+
+/* ---------------- 神器攻略 ---------------- */
+
+.sq-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.sq-group {
+    flex-basis: 100%;
+    margin-top: 8px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    color: #fff;
+    font-weight: 700;
+    font-size: 12px;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+}
+
+.sq-toggle { float: right; color: var(--accent); font-size: 18px; font-weight: 700; margin-left: auto; }
+.sq-card-toggle { cursor: pointer; }
+
+.sq-link {
+    padding: 8px 14px;
+    border-radius: 999px;
+    border: 1px solid var(--line-strong);
+    color: var(--text-dim);
+    font-weight: 600;
+    font-size: 13px;
+    background: var(--card-2);
+    cursor: pointer;
+}
+
+.sq-link:active { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+
+#sqOverlay { position: fixed; left: 0; top: 0; width: 100%; height: 100%; background: rgba(8, 10, 14, .48); z-index: 900; display: none; }
+
+#sqDialog {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 901;
+    display: none;
+    flex-direction: column;
+    background: var(--card);
+    padding: 12px;
+    box-sizing: border-box;
+}
+
+.sq-dialog-head { display: flex; align-items: center; margin-bottom: 10px; gap: 8px; flex-shrink: 0; }
+#sqDialogTitle { flex: 1; font-weight: 700; font-size: 15px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.sq-dialog-btn {
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    color: var(--text-dim);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    background: var(--card-2);
+    flex-shrink: 0;
+}
+
+.sq-dialog-btn:active { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+#sqFrame { flex: 1; width: 100%; border: 1px solid var(--line); border-radius: var(--radius-sm); background: #fff; }
+
+/* ---------------- 题库速查 ---------------- */
+
+.tiku-input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 10px 12px;
+    font-size: 15px;
+    font-family: inherit;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--card-2);
+    color: var(--text);
+    resize: vertical;
+    outline: none;
+}
+
+.tiku-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+#txtTikuQuery { min-height: 64px; }
+#txtTikuData { min-height: 150px; margin-top: 6px; font-size: 12px; font-family: Consolas, "Courier New", monospace; }
+
+.tiku-answer {
+    margin-top: 12px;
+    padding: 12px;
+    border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+    border-radius: var(--radius-sm);
+    background: var(--accent-soft);
+    font-size: 15px;
+    line-height: 1.6;
+}
+
+.tiku-answer b { font-size: 18px; color: var(--accent-2); }
+.tiku-answer .tiku-q { margin-top: 6px; font-size: 13px; color: var(--text-dim); font-weight: 600; word-break: break-all; }
+.tiku-answer .tiku-hl { background: color-mix(in srgb, var(--warn) 34%, transparent); color: inherit; padding: 0 1px; border-radius: 3px; font-weight: 700; }
+.tiku-answer .tiku-alt { font-size: 12px; color: var(--text-mute); line-height: 1.7; }
+.tiku-answer .tiku-altq { color: var(--text-dim); }
+.tiku-answer .tiku-meta { margin-top: 4px; font-size: 12px; color: var(--text-mute); }
+.tiku-miss { margin-top: 12px; font-size: 13px; color: var(--text-mute); line-height: 1.7; }
+
+/* ---------------- 捉鬼 ---------------- */
+
+.ghost-rule { min-width: 0; }
+.ghost-rule td { text-align: left; }
+.ghost-map { position: relative; width: 100%; margin: 10px 0; overflow: hidden; background: #14171c; display: none; border-radius: var(--radius-sm); }
+.ghost-map-on { display: block; }
+.ghost-map img { display: block; }
+.ghost-map .ghost-dim { position: absolute; background: rgba(8, 10, 14, .62); }
+.ghost-map .ghost-win { position: absolute; border: 2px solid #9aa0a6; box-sizing: border-box; }
+.ghost-map .ghost-red { position: absolute; background: rgba(255, 40, 40, .42); }
+.ghost-map .ghost-dot { position: absolute; width: 9px; height: 9px; background: #ff5722; border: 1px solid #fff; border-radius: 50%; }
+.ghost-map-off:before { content: '底图加载失败（需联网），按范围框找即可'; position: absolute; left: 0; right: 0; top: 6px; text-align: center; color: #fff; font-size: 12px; z-index: 3; }
 </style>
 </head>
 <body>
-    <div class="app-header">梦幻工具箱移动版</div>
+    <div class="app-header"><span class="app-logo"></span><span class="app-name">梦幻工具箱</span><span class="app-badge">移动版</span></div>
     <div class="theme-toggle-row">
         <label class="theme-toggle">
             <input type="checkbox" id="chkTheme" class="theme-toggle-chk" onchange="toggleTheme()">
@@ -462,7 +828,7 @@
                     <button class="pet-secondary-btn pet-danger-btn" onclick="petCountReset()">清零当前号</button>
                 </div>
                 <div class="pet-tool-row">
-                    <span class="pet-tool-label">已保存的历史记录 · 双端通用</span>
+                    <span class="pet-tool-label">历史记录 · 双端通用（不含进行中的本轮）</span>
                     <button class="pet-secondary-btn" onclick="histExport()">导出记录</button>
                     <button class="pet-secondary-btn" onclick="histImport()">导入记录</button>
                     <button class="pet-secondary-btn pet-danger-btn" onclick="clearPetHistory()">清空历史记录</button>
@@ -596,14 +962,14 @@
                 ★先按推荐方向扫一圈，找不到再开眼最省；规律约 70% 准确，真坐标一定在假坐标 ±50 内。<br>
                 ★坐标按游戏小地图：X 向右增大，Y 向上增大（左下角为原点）。
                 <div class="ghost-note-title">注意</div>
-                ★地图底图来自 175LG，需联网；加载不出时只看范围框，不影响方向判断。<br>
+                ★地图底图来自网络实时加载，需联网；加载不出时只看范围框，不影响方向判断。<br>
                 ★“坐标实时监控”是电脑端专属：会先自动读游戏右侧任务栏，认出场景和假坐标就填好并算好范围；监控时自动 OCR 读游戏窗口左上角的 X/Y，超出范围就在游戏顶部弹红色横幅，左侧大箭头指该往哪走。<br>
                 ★任务描述里的场景名和坐标平时是红字，游戏开色弱（色盲友好）模式会变黄字，电脑版两种都认（按亮度加彩字通道分三遍投票），不用为了识别去关色弱模式；数字读偏了手动改一下再点“计算坐标区域”。<br>
                 ★电脑版会读捉鬼和鬼王两种任务；任务栏里同时挂着这两个任务时，会弹框让你点“是 / 否”确认按哪个找。<br>
                 ★电脑版多开（平铺多个客户端，或一个客户端开多个标签页）时，可在“游戏窗口”下拉里锁定要盯的那个号：锁定后只读这个号，切到别的标签页会暂停并提示，不会把别的号的坐标当成自己的；切到别的窗口（被压住、不在前台）仍照读。<br>
                 ★电脑版读坐标时优先取游戏窗口自己的画面（而不是屏幕像素），所以游戏窗口被聊天窗口、浏览器或另一个客户端压住也能识别；只有最小化时才会暂停。万一取不到窗口画面会退回抓屏幕，那时才要求窗口在前台。注意：整个客户端被完全不透明地盖住时可能不再出新帧，坐标会停在旧值（露出一点就恢复）。<br>
                 ★手机浏览器拿不到游戏窗口，监控只能在电脑版用，手机上按推荐方向自己找。<br>
-                ★电脑版下载解压后双击“启动工具箱.bat”就能用：它会自动清掉 Windows 的“来自 Internet”锁、粗检 app\ocr 目录与题库，工具箱启动时还会自检缺文件 / 缺中文 OCR 语言包并弹中文说明（同一组问题只提示一次），答题区状态行可随时点一下重查。手机端直接用浏览器打开本文件即可，不需要这些步骤。<br>
+                ★电脑版下载解压后双击根目录的“Toolbox.exe”就能用：它会自动清掉 Windows 的“来自 Internet”锁，工具箱启动时还会自检缺文件 / 缺中文 OCR 语言包并弹中文说明（同一组问题只提示一次），答题区状态行可随时点一下重查。手机端直接用浏览器打开本文件即可，不需要这些步骤。<br>
                 ★电脑版能自己升级：界面最下方「🔄 工具箱更新」一行显示当前版本，点「检查更新」才去比对远程版本记录，确实有新版本才下载替换（锁定的角色、框选区域、宠环记录都会保留）。手机端没有这个按钮——浏览器打开的单文件 HTML 拿不到本地脚本和文件，升级要重新下载本文件；版本号看仓库里的 CHANGELOG.md 最新一节。
             </div>
         </div>
@@ -1156,7 +1522,7 @@ var SQ_TASKS = [
     ['序章', 'https://3g.ali213.net/gl/html/1270483.html'],
     ['01 黄金甲之谜', 'https://3g.ali213.net/gl/html/1487223.html'],
     ['02 泪痕碗之念', 'https://ol.3dmgame.com/gl/213803.html'],
-    ['03 墨魂笔之踪', 'https://3g.ali213.net/gl/html/1218869.html'],
+    ['03 墨魂笔之踪', 'https://ol.3dmgame.com/gl/213804.html'],
     ['04 月光草之逝', 'https://ol.3dmgame.com/gl/213809.html'],
     ['05 轩辕剑之陨', 'https://3g.ali213.net/gl/html/1488319.html'],
     ['06 千机锁之梏', 'https://ol.3dmgame.com/gl/213817.html'],
@@ -2338,11 +2704,12 @@ function histExport() {
     if (!history) return;
     var lines = petHistToLines(history);
     if (!lines.length) {
-        alert('暂无已保存的历史记录（先点“保存当天记录”或从工具箱导入）。');
+        alert('还没有已保存的历史记录可导出。\n\n导出只带“已保存的每日历史”。进行中的本轮要先点“结束本轮”（在电脑上跑就在电脑上点），写进当天记录后才能导出。');
         return;
     }
-    document.getElementById('petIoTitle').textContent = '导出历史记录（与工具箱通用）';
-    document.getElementById('petIoNote').textContent = '共 ' + lines.length + ' 行。点“复制”复制全部文本，或“下载”生成文件发送到电脑，再到工具箱“历史记录查询”的“导入”粘贴。';
+    var days = Object.keys(history).length;
+    document.getElementById('petIoTitle').textContent = '导出已保存的历史记录（与电脑版通用）';
+    document.getElementById('petIoNote').textContent = '共 ' + lines.length + ' 行（' + days + ' 天）。\n\n只含已保存的每日历史，不含进行中的本轮。本轮还没结束的话，先在记这一轮的设备上（在电脑上跑就在电脑上）点“结束本轮”，把它写进当天记录，再来导出才会带上。\n\n点“复制”发到电脑，或“下载”成文件，再到电脑版“历史记录”的“导入”粘贴。';
     document.getElementById('petIoText').value = lines.join('\n');
     document.getElementById('petIoOkBtn').style.display = 'none';
     document.getElementById('petIoFileBtn').style.display = 'none';
@@ -2352,8 +2719,8 @@ function histExport() {
 }
 // 导入：粘贴工具箱导出的行文本或选择 .txt 文件，确认后与本地合并（同日期覆盖、其他保留）
 function histImport() {
-    document.getElementById('petIoTitle').textContent = '导入历史记录（与工具箱通用）';
-    document.getElementById('petIoNote').textContent = '粘贴工具箱导出的记录文本，或点“选文件”读取 .txt 文件后点“导入”。导入日期将覆盖本机同日期记录，其他日期保留；不影响当前计数。';
+    document.getElementById('petIoTitle').textContent = '导入已保存的历史记录（与电脑版通用）';
+    document.getElementById('petIoNote').textContent = '粘贴电脑版导出的文本，或点“选文件”读 .txt，再点“导入”。\n\n只同步已保存的每日历史：导入日期整日覆盖本机同一天，其他日期保留；不会带来本轮进度，也不动上面计算区的数字。\n\n想接着某一天继续跑，导入后到“历史记录查询”点开那天，点“回填全部号”。';
     document.getElementById('petIoText').value = '';
     document.getElementById('petIoOkBtn').style.display = '';
     document.getElementById('petIoFileBtn').style.display = '';
@@ -2383,7 +2750,7 @@ function histIoOk() {
         return;
     }
     closeHistIo();
-    alert('导入成功：共 ' + res.count + ' 行（' + res.days + ' 天），导入日期已覆盖本机同日期记录，其他日期保留。');
+    alert('导入成功：共 ' + res.count + ' 行（' + res.days + ' 天）已保存历史。\n只覆盖本机同日期记录，其他日期保留；本轮进度和计算区数字都没有改动。');
     if (document.getElementById('petHistSection').style.display !== 'none') renderPetHistCal();
 }
 // 复制文本框内容（长按复制兜底提示）
@@ -2397,7 +2764,7 @@ function histCopyAll() {
     } catch (error) {
         ok = false;
     }
-    alert(ok ? '已复制到剪贴板，到工具箱“导入”粘贴即可。' : '已全选文本，请长按文本手动复制（或改用“下载”）。');
+    alert(ok ? '已复制到剪贴板，到电脑版“历史记录”的“导入”粘贴即可。' : '已全选文本，请长按文本手动复制（或改用“下载”）。');
 }
 // 下载为 .txt 文件（手机端可经分享/保存发送到电脑；不支持时提示改用复制）
 function downloadHistFile() {

@@ -8,3 +8,6 @@ dist/
 
 # 工具箱运行时生成的数据（锁定角色 / 框选区域 / 自检签名 / 宠环历史）
 app/data/
+
+# 新界面的本地构建产物（tools\build-shell.ps1 -OutDir app\shell；打包时会重新编译）
+app/shell/

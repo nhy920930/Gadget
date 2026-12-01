@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>梦幻工具箱</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- 窗口八向缩放条：壳是无边框的，内容区（WebView2）吞掉了系统命中测试，
+     所以最外 5px 由页面自己接管，按下就交给壳走系统缩放。最大化时由 JS 隐藏。 -->
+<div class="win-edges" id="winEdges">
+    <i data-hit="12" class="we-n"></i>
+    <i data-hit="15" class="we-s"></i>
+    <i data-hit="10" class="we-w"></i>
+    <i data-hit="11" class="we-e"></i>
+    <i data-hit="13" class="we-nw"></i>
+    <i data-hit="14" class="we-ne"></i>
+    <i data-hit="16" class="we-sw"></i>
+    <i data-hit="17" class="we-se"></i>
+</div>
+<div class="app">
+
+    <!-- 自绘标题栏：拖动区域 + 主题/最小化/关闭。旧 HTA 只能靠系统边框，这里整条都是我们的。 -->
+    <header class="titlebar" id="titlebar">
+        <div class="brand">
+            <span class="logo"></span>
+            <span class="name">梦幻工具箱</span>
+            <span class="ver" id="verChip">v-</span>
+        </div>
+        <div class="titlebar-actions">
+            <button class="pill-btn" id="btnLook" title="自定义背景图片与窗口图标">外观</button>
+            <button class="pill-btn" id="btnClassic" title="打开旧版界面">经典版</button>
+            <button class="pill-btn" id="btnShare" title="用手机扫一扫打开移动版">手机版</button>
+            <button class="icon-btn" id="btnTheme" title="切换日间 / 夜间">☾</button>
+            <button class="icon-btn" id="btnMin" title="最小化">—</button>
+            <button class="icon-btn" id="btnMax" title="最大化 / 还原">▢</button>
+            <button class="icon-btn close" id="btnClose" title="关闭">✕</button>
+        </div>
+    </header>
+
+    <nav class="tabs" role="tablist">
+        <button class="tab is-active" data-pane="attr" role="tab">属性换算</button>
+        <button class="tab" data-pane="xiu" role="tab">修炼消耗</button>
+        <button class="tab" data-pane="pet" role="tab">宠环任务</button>
+        <button class="tab" data-pane="gem" role="tab">宝石成本</button>
+        <button class="tab" data-pane="rate" role="tab">汇率换算</button>
+        <button class="tab" data-pane="ghost" role="tab">捉鬼定位</button>
+        <button class="tab" data-pane="ocr" role="tab">OCR 答题</button>
+        <button class="tab" data-pane="shenqi" role="tab">神器攻略</button>
+        <button class="tab" data-pane="remind" role="tab">定时提醒</button>
+        <button class="tab" data-pane="news" role="tab">维护公告</button>
+        <button class="tab" data-pane="update" role="tab">在线更新</button>
+        <span class="tab-spacer"></span>
+    </nav>
+
+    <main class="content">
+
+        <!-- ============ 属性换算（武器 / 装备） ============ -->
+        <section class="pane is-active" id="pane-attr">
+            <section class="card">
+                <div class="card-head">
+                    <h2>属性换算</h2>
+                    <p>填武器 / 装备的基础属性与附加属性，按种族成长系数算出最终伤害、法伤、防御、气血、速度。</p>
+                </div>
+                <div class="form-panel attr-form">
+                    <div class="field-row attr-pick-row">
+                        <label class="field">
+                            <span class="field-label">计算对象</span>
+                            <select id="attrKind" class="control">
+                                <option value="weapon">武器</option>
+                                <option value="equip">装备</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span class="field-label">种族</span>
+                            <select id="attrRace" class="control">
+                                <option value="human">人族</option>
+                                <option value="immortal" selected>仙族</option>
+                                <option value="demon">魔族</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div class="field-row attr-base-row">
+                        <label class="field" id="fieldDmg">
+                            <span class="field-label">武器伤害</span>
+                            <input id="attrDmg" class="control" type="text" inputmode="decimal" placeholder="必填">
+                        </label>
+                        <label class="field" id="fieldHit">
+                            <span class="field-label">命中</span>
+                            <input id="attrHit" class="control" type="text" inputmode="decimal" placeholder="必填">
+                        </label>
+                        <label class="field" id="fieldDef" hidden>
+                            <span class="field-label">装备防御</span>
+                            <input id="attrDef" class="control" type="text" inputmode="decimal" placeholder="必填">
+                        </label>
+                    </div>
+                    <div class="field-row attr-row">
+                        <label class="field"><span class="field-label">力量</span><input id="attrStr" class="control" type="text" inputmode="decimal" placeholder="0"></label>
+                        <label class="field"><span class="field-label">魔力</span><input id="attrMag" class="control" type="text" inputmode="decimal" placeholder="0"></label>
+                        <label class="field"><span class="field-label">体质</span><input id="attrCon" class="control" type="text" inputmode="decimal" placeholder="0"></label>
+                        <label class="field"><span class="field-label">耐力</span><input id="attrEnd" class="control" type="text" inputmode="decimal" placeholder="0"></label>
+                        <label class="field"><span class="field-label">敏捷</span><input id="attrAgi" class="control" type="text" inputmode="decimal" placeholder="0"></label>
+                    </div>
+                    <div class="form-actions">
+                        <button class="btn primary" id="btnAttrCalc">计算武器属性</button>
+                    </div>
+                </div>
+                <p class="hint">附加属性选填，留空按 0 算；种族系数只作用在力量 → 伤害、耐力 → 防御、体质 → 气血上。</p>
+            </section>
+
+            <section class="card" id="attrResultCard" hidden>
+                <div class="card-head">
+                    <h2>换算结果</h2>
+                    <p id="attrResultNote"></p>
+                </div>
+                <div class="stat-grid" id="attrStats"></div>
+            </section>
+
+            <section class="card" id="attrHistoryCard" hidden>
+                <div class="card-head row">
+                    <div>
+                        <h2>历史记录</h2>
+                        <p>每次换算留一行，方便横向对比不同搭配。</p>
+                    </div>
+                    <div class="head-actions">
+                        <label class="inline-field">
+                            <span>保留</span>
+                            <select id="attrHistMax" class="control small">
+                                <option value="1">1</option>
+                                <option value="2">2</option>
+                                <option value="3">3</option>
+                                <option value="5">5</option>
+                                <option value="10" selected>10</option>
+                                <option value="15">15</option>
+                                <option value="20">20</option>
+                                <option value="30">30</option>
+                            </select>
+                            <span>条</span>
+                        </label>
+                        <button class="btn ghost" id="btnAttrClearHist">清空</button>
+                    </div>
+                </div>
+                <div class="table-wrap">
+                    <table class="grid" id="attrTable">
+                        <thead>
+                            <tr><th>时间</th><th>输入参数</th><th>伤害</th><th>法伤</th><th>防御</th><th>气血</th><th>速度</th><th></th></tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </section>
+        </section>
+
+        <!-- ============ 修炼消耗（人物 / 召唤兽） ============ -->
+        <section class="pane" id="pane-xiu">
+            <section class="card">
+                <div class="card-head">
+                    <h2>修炼消耗</h2>
+                    <p>填当前与目标修炼进度，算出还需经验、修炼次数与梦幻币消耗；召唤兽修炼换成百环次数与修炼果。</p>
+                </div>
+                <div class="form-panel xiu-form">
+                    <div class="field-row xiu-type-row">
+                        <label class="field">
+                            <span class="field-label">修炼类型</span>
+                            <select id="xiuType" class="control">
+                                <option value="attack" selected>攻击修炼</option>
+                                <option value="magic">法术修炼</option>
+                                <option value="hunt">猎术修炼</option>
+                                <option value="defend">防御修炼</option>
+                                <option value="resist">抗法修炼</option>
+                                <option value="pet">召唤兽修炼</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div class="field-row xiu-prog-row">
+                        <label class="field">
+                            <span class="field-label">当前修炼等级</span>
+                            <input id="xiuCurLv" class="control" type="text" inputmode="numeric" placeholder="0-25">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">当前经验</span>
+                            <input id="xiuCurExp" class="control" type="text" inputmode="numeric" placeholder="选填 默认 0">
+                        </label>
+                    </div>
+                    <div class="field-row xiu-prog-row">
+                        <label class="field">
+                            <span class="field-label">目标修炼等级</span>
+                            <input id="xiuTgtLv" class="control" type="text" inputmode="numeric" placeholder="0-25">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">目标经验</span>
+                            <input id="xiuTgtExp" class="control" type="text" inputmode="numeric" placeholder="选填 默认 0">
+                        </label>
+                    </div>
+                    <div class="field-row xiu-cost-row">
+                        <label class="field" id="fieldJiuPrice">
+                            <span class="field-label">九转金丹 · 每品质价格</span>
+                            <input id="xiuJiuPrice" class="control" type="text" inputmode="decimal" placeholder="选填 梦幻币">
+                        </label>
+                        <label class="field" id="fieldJiuQuality">
+                            <span class="field-label">金丹品质</span>
+                            <input id="xiuJiuQuality" class="control" type="text" inputmode="decimal" placeholder="选填，填了才按颗算">
+                        </label>
+                        <label class="field" id="fieldGuo" hidden>
+                            <span class="field-label">修炼果价格（万 / 颗）</span>
+                            <input id="xiuGuoPrice" class="control" type="text" inputmode="decimal" placeholder="选填">
+                        </label>
+                        <button class="btn primary form-btn" id="btnXiuCalc">计算修炼消耗</button>
+                    </div>
+                </div>
+                <p class="hint" id="xiuHint">等级 0-25 的整数，经验选填（留空按 0）；九转金丹每颗经验 = 品质 × 0.5，填了价格才折算梦幻币。</p>
+            </section>
+
+            <section class="card" id="xiuResultCard" hidden>
+                <div class="card-head">
+                    <h2>修炼结果</h2>
+                    <p id="xiuResultNote"></p>
+                </div>
+                <div class="stat-grid auto" id="xiuStats"></div>
+                <p class="sum-line" id="xiuJiu" hidden></p>
+            </section>
+        </section>
+
+        <!-- ============ 宠环任务（计数 + 成本） ============ -->
+        <section class="pane" id="pane-pet">
+            <section class="card">
+                <div class="card-head row">
+                    <div>
+                        <h2>宠环任务</h2>
+                        <p id="petHeadNote">点「+」记一次任务；成本选「是」时先填金额（留空按 0），撤销只撤该项最近一笔，成本一起扣回。</p>
+                    </div>
+                    <div class="head-actions">
+                        <label class="inline-field">
+                            <span>是否计算成本</span>
+                            <select id="petCostMode" class="control small">
+                                <option value="1" selected>是</option>
+                                <option value="0">否</option>
+                            </select>
+                        </label>
+                        <label class="inline-field">
+                            <input type="checkbox" id="petUndoOn">
+                            <span>显示撤销</span>
+                        </label>
+                    </div>
+                </div>
+                <div class="pet-bar">
+                    <div class="seg" id="petChars" role="group" aria-label="当前号"></div>
+                    <div class="head-actions">
+                        <button class="btn ghost" id="btnPetEndChar">结束当前号</button>
+                        <button class="btn ghost" id="btnPetEndRun">结束本轮</button>
+                        <button class="btn ghost" id="btnPetReset">清零当前号</button>
+                    </div>
+                </div>
+                <p class="pet-run" id="petRunBar">本轮：未开始</p>
+                <div class="pet-grid" id="petTasks"></div>
+                <p class="hint">各号独立计数，全部号合计跨号累加。这一轮会自动保存，隔天打开接着算；每次 + / - 都会同步记进当天的成本记录。</p>
+            </section>
+
+            <section class="card">
+                <div class="card-head">
+                    <h2>成本统计</h2>
+                    <p id="petTotalNote"></p>
+                </div>
+                <div class="stat-grid auto" id="petStats"></div>
+            </section>
+
+            <section class="card">
+                <div class="card-head row">
+                    <div>
+                        <h2>历史记录</h2>
+                        <p>按日历查看每天保存的成本记录；点开还能把某一天当作起点回填到计算区。与经典版、移动版共用同一份记录。</p>
+                    </div>
+                    <div class="head-actions">
+                        <button class="btn ghost" id="btnPetExport">导出</button>
+                        <button class="btn ghost" id="btnPetImport">导入</button>
+                        <button class="btn ghost" id="btnPetReload">刷新</button>
+                    </div>
+                </div>
+                <div class="pet-cal-head">
+                    <button class="btn ghost tiny" id="btnPetPrevM" title="上个月">‹</button>
+                    <b id="petCalTitle"></b>
+                    <button class="btn ghost tiny" id="btnPetNextM" title="下个月">›</button>
+                    <span class="hint" id="petCalNote">高亮日期有记录，点开查看</span>
+                </div>
+                <div class="pet-cal" id="petCal"></div>
+            </section>
+        </section>
+
+        <!-- ============ 宝石成本 ============ -->
+        <section class="pane" id="pane-gem">
+            <section class="card">
+                <div class="card-head">
+                    <h2>成本换算</h2>
+                    <p>填 1 级单价，算出各级宝石需要多少个 1 级、以及单个 / 累计成本。</p>
+                </div>
+                <div class="field-row">
+                    <label class="field">
+                        <span class="field-label">计算对象</span>
+                        <select id="gemKind" class="control">
+                            <option value="0">宝石（最高 15 级）</option>
+                            <option value="1">精魄灵石（最高 10 级）</option>
+                        </select>
+                    </label>
+                    <label class="field grow">
+                        <span class="field-label">1 级单价（万梦幻币）</span>
+                        <input id="gemPrice" class="control" type="text" inputmode="decimal" placeholder="例如 8.5">
+                    </label>
+                    <button class="btn primary" id="btnGemCalc">确认换算</button>
+                </div>
+                <p class="hint" id="gemRule">合成规则：2 个 N 级宝石 = 1 个 (N+1) 级宝石（最高 15 级）</p>
+            </section>
+
+            <section class="card result-card" id="gemResultCard" hidden>
+                <div class="card-head row">
+                    <div>
+                        <h2>各级成本</h2>
+                        <p id="gemResultNote">按 1 级单价推算，成本单位为万梦幻币。</p>
+                    </div>
+                    <div class="head-actions">
+                        <button class="btn ghost" id="btnGemPick">选择</button>
+                        <button class="btn ghost" id="btnGemSum">计算</button>
+                    </div>
+                </div>
+                <div class="table-wrap">
+                    <table class="grid" id="gemTable">
+                        <thead></thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+                <p class="sum-line" id="gemSum" hidden></p>
+            </section>
+        </section>
+
+        <!-- ============ 汇率换算 ============ -->
+        <section class="pane" id="pane-rate">
+            <section class="card">
+                <div class="card-head">
+                    <h2>金价换算</h2>
+                    <p>金价比例 = 多少元 / 1000 万梦幻币。填梦幻币或人民币其中一项即可，另一项留空。</p>
+                </div>
+                <div class="field-row">
+                    <label class="field grow">
+                        <span class="field-label">金价比例（元 / 1000 万）</span>
+                        <input id="rateGold" class="control" type="text" inputmode="decimal" placeholder="例如 12.5">
+                    </label>
+                    <label class="field grow">
+                        <span class="field-label">梦幻币（万）</span>
+                        <input id="rateCoin" class="control" type="text" inputmode="decimal" placeholder="可留空">
+                    </label>
+                    <label class="field grow">
+                        <span class="field-label">人民币（元）</span>
+                        <input id="rateRmb" class="control" type="text" inputmode="decimal" placeholder="可留空">
+                    </label>
+                    <button class="btn primary" id="btnRateCalc">换算</button>
+                </div>
+            </section>
+
+            <section class="card result-card" id="rateResultCard" hidden>
+                <div class="card-head">
+                    <h2>换算结果</h2>
+                </div>
+                <div class="table-wrap">
+                    <table class="grid" id="rateTable">
+                        <thead><tr><th style="width:34%">项目</th><th>结果</th></tr></thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </section>
+        </section>
+
+        <!-- ============ 捉鬼定位（假坐标推真坐标 + 坐标实时监控，同一张卡） ============ -->
+        <section class="pane" id="pane-ghost">
+            <section class="card">
+                <div class="card-head row">
+                    <div>
+                        <h2>捉鬼定位</h2>
+                        <p>填任务给的假坐标，算出鬼大概率在哪一角；开实时监控后，没走进范围就在游戏窗口顶部贴方向提示。</p>
+                    </div>
+                    <div class="head-actions">
+                        <button class="btn ghost" id="btnGhostCalib">微调坐标区域</button>
+                        <button class="btn primary" id="btnGhostMon">▶ 坐标实时监控</button>
+                    </div>
+                </div>
+                <!-- 监控状态贴着上面的按钮：左边彩色状态条，右边一句说明 -->
+                <div class="ghost-mon">
+                    <p class="ghost-mon-status" id="ghostMonStatus">未开启 · 自动跟随当前游戏窗口的左上角坐标</p>
+                    <p class="hint">多开时跟着「锁定游戏窗口」里选的号；开启后自动读右侧任务栏填场景与假坐标，游戏需窗口模式、别最小化。</p>
+                </div>
+                <div class="field-row ghost-win-row">
+                    <label class="field grow">
+                        <span class="field-label">锁定游戏窗口（多开时选号）</span>
+                        <select id="ghostWin" class="control"></select>
+                    </label>
+                    <button class="btn ghost" id="btnGhostWinRefresh">刷新窗口</button>
+                </div>
+                <div class="field-row ghost-calc-row">
+                    <label class="field">
+                        <span class="field-label">场景</span>
+                        <select id="ghostMap" class="control"></select>
+                    </label>
+                    <label class="field">
+                        <span class="field-label">假坐标 X</span>
+                        <input id="ghostX" class="control" type="text" inputmode="numeric" placeholder="例如 196">
+                    </label>
+                    <label class="field">
+                        <span class="field-label">假坐标 Y</span>
+                        <input id="ghostY" class="control" type="text" inputmode="numeric" placeholder="例如 64">
+                    </label>
+                    <button class="btn primary" id="btnGhostCalc">计算坐标区域</button>
+                </div>
+                <p class="hint">真坐标在假坐标 X、Y 各 ±50 内；算完看下面的地图与优先方向。</p>
+            </section>
+
+            <section class="card">
+                <div class="card-head">
+                    <h2>地图与结果</h2>
+                    <p>照下面的优先方向跑一圈，红块概率最高。</p>
+                </div>
+                <p class="ghost-map-hint" id="ghostMapHint" hidden></p>
+                <div class="ghost-map" id="ghostMapBox" hidden></div>
+                <div class="ghost-result" id="ghostResult" hidden></div>
+                <p class="hint">亮框 = 假坐标 ±50，红块 = 概率最高，橙点 = 假坐标。底图来自网络实时加载，需联网。</p>
+            </section>
+
+            <section class="card">
+                <div class="card-head row">
+                    <div>
+                        <h2>规律速查</h2>
+                        <p>玩家经验总结，约 70% 准确；跑一圈没找到就开眼。</p>
+                    </div>
+                    <div class="head-actions">
+                        <button class="btn ghost" id="btnGhostRule">展开</button>
+                    </div>
+                </div>
+                <div class="ghost-rule" id="ghostRuleBody" hidden></div>
+            </section>
+        </section>
+
+        <!-- ============ OCR 答题（识别一次 / 实时识别 + 答案浮窗） ============ -->
+        <section class="pane" id="pane-ocr">
+            <section class="card">
+                <div class="card-head row">
+                    <div>
+                        <h2>答题识别</h2>
+                        <p>截取游戏画面识别题目并匹配本地题库；「实时识别」开着就随画面自动刷新，答案还会浮在游戏窗口上方。</p>
+                    </div>
+                    <div class="head-actions">
+                        <button class="btn ghost" id="btnOcrCal">框选识别区域</button>
+                        <button class="btn ghost" id="btnOcrRegionAuto">自动区域</button>
+                    </div>
+                </div>
+                <div class="field-row ocr-run-row">
+                    <button class="btn primary" id="btnOcrRun">识别一次</button>
+                    <button class="btn ghost" id="btnOcrWatch">▶ 实时识别</button>
+                    <button class="btn ghost" id="btnOcrCopy">复制答案</button>
+                    <button class="btn ghost" id="btnOcrSearch">网页搜索</button>
+                </div>
+                <p class="ocr-status" id="ocrStatus">题库载入中…</p>
+                <p class="hint" id="ocrRegion">识别区域：游戏窗口中间（自动）</p>
+                <p class="hint ocr-env" id="ocrEnv" title="点一下重新检查本机环境">正在检查本机环境…</p>
+            </section>
+
+            <section class="card" id="ocrResultCard" hidden>
+                <div class="card-head">
+                    <h2>识别结果</h2>
+                    <p id="ocrResultNote"></p>
+                </div>
+                <div id="ocrAnswer"></div>
+            </section>
+
+            <section class="card">
+                <div class="card-head row">
+                    <div>
+                        <h2>题库</h2>
+                        <p>本地题库文件，每行「题目|答案」，# 开头是注释；改完点「重新载入」。</p>
+                    </div>
+                    <div class="head-actions">
+                        <span class="hint" id="ocrTikuCount">题库 0 条</span>
+                        <button class="btn ghost" id="btnOcrTikuEdit">编辑题库</button>
+                        <button class="btn ghost" id="btnOcrTikuImport">导入题库</button>
+                        <button class="btn ghost" id="btnOcrTikuReload">重新载入</button>
+                    </div>
+                </div>
+                <div class="field-row ocr-find-row">
+                    <input id="ocrFind" class="control" type="text" placeholder="搜索题库：题目片段 / 缺字 / 错字（输入即搜）">
+                    <button class="btn ghost" id="btnOcrFindClear">清除</button>
+                </div>
+                <div class="ocr-find-list" id="ocrFindList" hidden></div>
+                <input type="file" id="ocrTikuFile" accept=".txt,text/plain" hidden>
+            </section>
+
+            <section class="card">
+                <div class="card-head">
+                    <h2>浮窗外观</h2>
+                    <p>实时识别时浮在游戏窗口上的答案横幅；位置按住左上角小把手拖动，大小拖右下角，双击各自复位。</p>
+                </div>
+                <div class="field-row ocr-look-row">
+                    <label class="field">
+                        <span class="field-label">不透明度</span>
+                        <select id="ocrOvAlpha" class="control">
+                            <option value="1">100%（不透）</option>
+                            <option value="0.92" selected>92%（默认）</option>
+                            <option value="0.8">80%</option>
+                            <option value="0.7">70%</option>
+                            <option value="0.55">55%</option>
+                            <option value="0.4">40%</option>
+                            <option value="0.25">25%（最透）</option>
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span class="field-label">背景色</span>
+                        <select id="ocrOvBg" class="control">
+                            <option value="">默认（按匹配度变色）</option>
+                            <option value="16663A">墨绿</option>
+                            <option value="1E2A38">深蓝</option>
+                            <option value="2B2B33">深灰</option>
+                            <option value="3A2416">深棕</option>
+                            <option value="000000">纯黑</option>
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span class="field-label">文字颜色</span>
+                        <select id="ocrOvFg" class="control">
+                            <option value="" selected>白色（默认）</option>
+                            <option value="FFE082">暖黄</option>
+                            <option value="8EF0A8">浅绿</option>
+                            <option value="9CD6FF">天蓝</option>
+                            <option value="FFB3C1">浅粉</option>
+                            <option value="111111">黑色</option>
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span class="field-label">字号</span>
+                        <select id="ocrOvFont" class="control">
+                            <option value="0.85">小</option>
+                            <option value="1" selected>标准</option>
+                            <option value="1.2">大</option>
+                            <option value="1.45">特大</option>
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span class="field-label">边角</span>
+                        <select id="ocrOvRound" class="control">
+                            <option value="1" selected>圆角</option>
+                            <option value="0">直角</option>
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span class="field-label">副行</span>
+                        <select id="ocrOvSub" class="control">
+                            <option value="1" selected>显示匹配度</option>
+                            <option value="0">只显示答案</option>
+                        </select>
+                    </label>
+                    <span class="hint" id="ocrOvHint">调完立即生效，会记住</span>
+                </div>
+            </section>
+        </section>
+
+        <!-- ============ 神器攻略（序章 / 起 / 转 / 合，正文就地打开） ============ -->
+        <section class="pane" id="pane-shenqi">
+            <section class="card">
+                <div class="card-head">
+                    <h2>神器攻略</h2>
+                    <p>序章 与 起 / 转 / 合 全套流程，点任务名在弹窗里看正文；正文看不全时点弹窗底部「浏览器打开」跳原文。</p>
+                </div>
+                <div class="sq-links" id="sqLinks"></div>
+            </section>
+        </section>
+
+        <!-- ============ 定时提醒 ============ -->
+        <section class="pane" id="pane-remind">
+            <section class="card">
+                <div class="card-head row">
+                    <div>
+                        <h2>定时提醒</h2>
+                        <p>到点弹一个系统气泡；小时选「不设置」就是每小时的第几分几秒提醒。关掉工具箱就不提醒。</p>
+                    </div>
+                    <div class="head-actions">
+                        <button class="btn ghost" id="btnRemindTest">测试气泡</button>
+                    </div>
+                </div>
+                <div class="field-row remind-row">
+                    <label class="field">
+                        <span class="field-label">小时</span>
+                        <select id="remindHour" class="control"></select>
+                    </label>
+                    <label class="field">
+                        <span class="field-label">分钟</span>
+                        <select id="remindMinute" class="control"></select>
+                    </label>
+                    <label class="field">
+                        <span class="field-label">秒</span>
+                        <select id="remindSecond" class="control"></select>
+                    </label>
+                    <button class="btn primary" id="btnRemindStart">开始提醒</button>
+                    <button class="btn ghost" id="btnRemindStop" disabled>停止</button>
+                </div>
+                <label class="field remind-msg">
+                    <span class="field-label">提醒内容</span>
+                    <input id="remindMsg" class="control" type="text" maxlength="60" placeholder="时间到啦！">
+                </label>
+                <p class="remind-status" id="remindStatus">未启动</p>
+            </section>
+        </section>
+
+        <!-- 维护公告与在线更新只用来查信息，不影响干活，排在导航最后 -->
+
+        <!-- ============ 维护公告 ============ -->
+        <section class="pane" id="pane-news">
+            <section class="card">
+                <div class="card-head row">
+                    <div>
+                        <h2>维护公告</h2>
+                        <p>官网每周二停机维护，公告一般在周一晚上放出。这里定时抓官网公告列表，标题里的日期就是维护当天。</p>
+                    </div>
+                    <div class="head-actions">
+                        <label class="inline-field">
+                            <input type="checkbox" id="newsAuto">
+                            <span>自动刷新</span>
+                        </label>
+                        <select id="newsEvery" class="control small" title="自动刷新的间隔">
+                            <option value="2">2 分钟</option>
+                            <option value="5">5 分钟</option>
+                            <option value="10" selected>10 分钟</option>
+                            <option value="15">15 分钟</option>
+                            <option value="30">30 分钟</option>
+                            <option value="45">45 分钟</option>
+                            <option value="60">60 分钟</option>
+                            <option value="custom">自定义</option>
+                        </select>
+                        <input id="newsMin" class="control small news-min" type="text" inputmode="numeric" placeholder="1~1440" title="自定义分钟数，回车生效" hidden>
+                        <button class="btn primary" id="btnNewsCheck">立即刷新</button>
+                    </div>
+                </div>
+                <p class="news-status" id="newsStatus">点「立即刷新」查一次</p>
+                <p class="news-hint" id="newsHint" hidden></p>
+                <button class="news-link" id="newsLink" hidden></button>
+                <div class="news-hist" id="newsHist" hidden></div>
+            </section>
+        </section>
+
+        <!-- ============ 在线更新 ============ -->
+        <section class="pane" id="pane-update">
+            <section class="card">
+                <div class="card-head row">
+                    <div>
+                        <h2>工具箱更新</h2>
+                        <p>先联网比对版本，有新版本再下载替换；本机数据（宠环记录、框选区域等）不会被动到，更新完重开生效。</p>
+                    </div>
+                    <div class="head-actions">
+                        <label class="inline-field" title="开启后每次打开工具箱都自动比对一次版本">
+                            <input type="checkbox" id="updAuto">
+                            <span>自动检查</span>
+                        </label>
+                        <button class="btn ghost" id="btnUpdCheck">检查更新</button>
+                        <button class="btn primary" id="btnUpdApply" hidden>自动更新</button>
+                    </div>
+                </div>
+                <p class="upd-line" id="updStatus">当前版本 v-，还没检查更新。</p>
+                <div class="upd-notes" id="updNotes" hidden></div>
+                <button class="btn ghost" id="btnUpdLink" hidden>打开下载页</button>
+            </section>
+        </section>
+
+    </main>
+
+    <footer class="statusbar">
+        <span id="statusText">就绪</span>
+        <span class="status-right" id="clock"></span>
+    </footer>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<!-- 宠环：登记成本的小弹框（代替 HTA 的输入框） -->
+<div class="modal" id="petCostDlg" hidden>
+    <div class="modal-card">
+        <h3 id="petCostTitle">登记成本</h3>
+        <p class="hint" id="petCostHint">单位万梦幻币，留空按 0 算。</p>
+        <input id="petCostInput" class="control" type="text" inputmode="decimal" placeholder="0">
+        <div class="modal-actions">
+            <button class="btn ghost" id="petCostCancel">取消</button>
+            <button class="btn primary" id="petCostOk">确定</button>
+        </div>
+    </div>
+</div>
+
+<!-- 宠环：某一天的历史记录（矩阵 + 明细 + 回填 / 删除） -->
+<div class="modal" id="petHistDlg" hidden>
+    <div class="modal-card wide">
+        <h3 id="petHistTitle">历史记录</h3>
+        <div class="pet-hist-body" id="petHistBody"></div>
+        <div class="modal-actions">
+            <button class="btn ghost" id="btnPetDelDay">删除该日</button>
+            <button class="btn ghost" id="btnPetBackfillAll">回填全部号</button>
+            <button class="btn primary" id="btnPetHistClose">关闭</button>
+        </div>
+    </div>
+</div>
+
+<!-- 宠环：历史记录导入 / 导出（交换格式即文件行格式，与经典版、移动版通用） -->
+<div class="modal" id="petIoDlg" hidden>
+    <div class="modal-card wide">
+        <h3 id="petIoTitle">导出历史记录</h3>
+        <p class="hint" id="petIoNote"></p>
+        <textarea id="petIoText" class="control pet-io" spellcheck="false" wrap="off"></textarea>
+        <div class="modal-actions">
+            <button class="btn ghost" id="btnPetIoClose">关闭</button>
+            <button class="btn ghost" id="btnPetIoCopy" hidden>复制全部</button>
+            <button class="btn primary" id="btnPetIoOk" hidden>导入</button>
+        </div>
+    </div>
+</div>
+
+<!-- 维护公告：正文弹窗（内容抓自官网，分享走复制链接 / 长图） -->
+<div class="modal" id="newsDlg" hidden>
+    <div class="modal-card news-card">
+        <div class="news-head">
+            <h3 id="newsTitle">维护公告</h3>
+            <span class="news-pub" id="newsPub"></span>
+        </div>
+        <div class="news-body" id="newsBody"></div>
+        <div class="modal-actions">
+            <button class="btn ghost" id="btnNewsCopyLink">复制链接</button>
+            <button class="btn ghost" id="btnNewsShot">复制长图</button>
+            <button class="btn ghost" id="btnNewsOpen">浏览器打开</button>
+            <button class="btn primary" id="btnNewsClose">关闭</button>
+        </div>
+    </div>
+</div>
+
+<!-- 捉鬼：搜索范围变了 / 任务栏里同时有两个任务时的确认 -->
+<div class="modal" id="ghostPickDlg" hidden>
+    <div class="modal-card">
+        <h3>这次按哪个任务找？</h3>
+        <p class="hint" id="ghostPickNote">右侧任务栏里同时挂着两个任务，点一个开始监控。</p>
+        <div class="ghost-pick" id="ghostPickBody"></div>
+        <div class="modal-actions">
+            <button class="btn ghost" id="btnGhostPickCancel">先不监控</button>
+        </div>
+    </div>
+</div>
+
+<!-- 捉鬼：坐标区域微调（手动框选 / 恢复自动） -->
+<div class="modal" id="ghostCalibDlg" hidden>
+    <div class="modal-card">
+        <h3>坐标区域</h3>
+        <p class="hint">默认自动取游戏窗口左上角（X:196 Y:64 那一行），一般不用设置。</p>
+        <ul class="ghost-calib-list">
+            <li><b>手动框选</b>：识别不准时再用。先把游戏切到前台、能看到左上角的 X/Y；点完后屏幕会变暗，按住左键只框住「X:196 Y:64」那几个字，松开即完成，Esc 取消。</li>
+            <li><b>恢复自动</b>：清掉保存的区域，下次回到自动取左上角。</li>
+        </ul>
+        <div class="modal-actions">
+            <button class="btn ghost" id="btnGhostCalibAuto">恢复自动</button>
+            <button class="btn ghost" id="btnGhostCalibCancel">取消</button>
+            <button class="btn primary" id="btnGhostCalibPick">手动框选</button>
+        </div>
+    </div>
+</div>
+
+<!-- OCR 答题：题库编辑（整份覆盖写回 ocr_tiku.txt） -->
+<div class="modal" id="ocrTikuDlg" hidden>
+    <div class="modal-card wide">
+        <h3>编辑题库</h3>
+        <p class="hint">每行「题目|答案」，# 开头是注释；保存会整份覆盖 ocr_tiku.txt（UTF-8）。</p>
+        <textarea id="ocrTikuText" class="control ocr-tiku-edit" spellcheck="false" wrap="off"></textarea>
+        <div class="modal-actions">
+            <button class="btn ghost" id="btnOcrTikuCancel">取消</button>
+            <button class="btn primary" id="btnOcrTikuSave">保存</button>
+        </div>
+    </div>
+</div>
+
+<!-- 神器攻略：正文弹窗（正文抓自攻略站，浏览器打开作后备） -->
+<div class="modal" id="sqDlg" hidden>
+    <div class="modal-card news-card">
+        <div class="news-head">
+            <h3 id="sqDlgTitle">神器攻略</h3>
+            <span class="news-pub" id="sqDlgPub"></span>
+        </div>
+        <div class="news-body" id="sqBody"></div>
+        <div class="modal-actions">
+            <button class="btn ghost" id="btnSqOpen">浏览器打开</button>
+            <button class="btn primary" id="btnSqClose">关闭</button>
+        </div>
+    </div>
+</div>
+
+<!-- 宠环：成本详情（按任务拆开，点「当前号成本」打开） -->
+<div class="modal" id="petCostDetailDlg" hidden>
+    <div class="modal-card wide">
+        <h3 id="petCostDetailTitle">成本详情</h3>
+        <p class="hint" id="petCostDetailNote"></p>
+        <div class="pet-cost-body" id="petCostBody"></div>
+        <div class="modal-actions">
+            <button class="btn primary" id="btnPetCostClose">关闭</button>
+        </div>
+    </div>
+</div>
+
+<!-- 外观：自定义背景图片 / 窗口图标（都存在 app\data，经典版共用同一张背景） -->
+<div class="modal" id="lookDlg" hidden>
+    <div class="modal-card look-card">
+        <h3>外观</h3>
+        <p class="hint">背景图片两个界面共用，换一次新界面和经典版一起变；窗口图标只换这个窗口在标题栏、任务栏里的样子，程序文件本身的图标不变。支持 png / jpg / bmp / gif。</p>
+        <div class="look-row">
+            <div class="look-text">
+                <b>背景图片</b>
+                <span class="look-note" id="lookBgNote">默认渐变背景</span>
+            </div>
+            <div class="look-actions">
+                <button class="btn ghost" id="btnLookBgPick">选择图片</button>
+                <button class="btn ghost" id="btnLookBgClear" disabled>恢复默认</button>
+            </div>
+        </div>
+        <div class="look-row">
+            <div class="look-text">
+                <b>窗口图标</b>
+                <span class="look-note" id="lookIconNote">默认宝箱图标</span>
+            </div>
+            <div class="look-actions">
+                <button class="btn ghost" id="btnLookIconPick">选择图片</button>
+                <button class="btn ghost" id="btnLookIconClear" disabled>恢复默认</button>
+            </div>
+        </div>
+        <div class="look-row">
+            <div class="look-text">
+                <b>桌面快捷方式</b>
+                <span class="look-note">桌面上放一个带当前图标的启动方式</span>
+            </div>
+            <div class="look-actions">
+                <button class="btn ghost" id="btnLookShortcut">创建</button>
+            </div>
+        </div>
+        <div class="modal-actions look-footer">
+            <button class="btn ghost" id="btnLookReset" disabled>全部恢复默认</button>
+            <button class="btn primary" id="btnLookClose">完成</button>
+        </div>
+    </div>
+</div>
+
+<!-- 手机版：壳在 18733 起开一个只读小服务，手机连同一个 WiFi 扫码 / 输地址就能打开移动版 -->
+<div class="modal" id="shareDlg" hidden>
+    <div class="modal-card share-card">
+        <h3>手机版</h3>
+        <p class="hint" id="shareHint">手机连上同一个 WiFi，扫二维码或输入地址就能打开移动版；关掉这个窗口共享就停了。</p>
+        <div class="share-body" id="shareBody">
+            <div class="share-qr-wrap">
+                <canvas class="share-qr" id="shareQr" width="148" height="148"></canvas>
+            </div>
+            <div class="share-info">
+                <b class="share-url" id="shareUrl">-</b>
+                <p class="hint" id="shareNote"></p>
+                <div class="share-chips" id="shareChips" hidden></div>
+            </div>
+        </div>
+        <p class="hint share-off" id="shareOff" hidden></p>
+        <div class="modal-actions">
+            <button class="btn ghost" id="btnShareCopy">复制地址</button>
+            <button class="btn ghost" id="btnShareOpen">浏览器打开</button>
+            <button class="btn ghost" id="btnShareStop">停止共享</button>
+            <button class="btn primary" id="btnShareClose">完成</button>
+        </div>
+    </div>
+</div>
+
+<script src="qr.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

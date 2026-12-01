@@ -35,6 +35,10 @@
 </script>
 <style type="text/css">
     body { font-family: "Microsoft YaHei", SimSun; font-size: 14px; background-color: #ccd0d6; color: #2f353c; margin: 0; padding: 18px; }
+    /* 自定义背景：整屏一张图。IE7 模式没有 background-size，所以用一层 div 加
+       AlphaImageLoader(sizingMethod='scale') 拉伸；负 z-index 让它落在 body 底色之上、
+       所有面板之下。尺寸与滚动位置由 LookPinBg 按视口算（quirks 下没有 position:fixed）。 */
+    #lookBgLayer { position: absolute; left: 0; top: 0; z-index: -1; display: none; }
     .input-bar {
         width: 100%; padding: 16px 14px; font-size: 14px; margin-bottom: 16px;
         background-color: #e8eaee;
@@ -2039,9 +2043,15 @@
         ' 双引号会在命令行里截断参数，丢掉；单引号交给脚本当普通字符，不再转义
         strMsg = Replace(strMsg, """", "")
         strTitle = "定时提醒 " & Pad2(Hour(Now)) & ":" & Pad2(Minute(Now)) & ":" & Pad2(Second(Now))
-        ' 气泡提示交给固定脚本 app\ocr\remind_notify.ps1。以前用 -Command 内联一长串 Add-Type，
-        ' “隐藏窗口 + 绕过执行策略 + 内联脚本”是安全软件最敏感的组合；改成 -File 调用后命令行
-        ' 形态稳定、可读，也方便在安全软件里只放行这一个脚本。
+        ' 气泡优先交给工具箱外壳（--run notify），NotifyIcon 那段已经内置在 C# 里：定时提醒
+        ' 不再拉起“隐藏窗口 + 绕过执行策略”的 powershell，安全软件少一处可拦的形态。
+        ' 壳文件缺失（老版本升级、被杀软隔离）才回退固定脚本 app\ocr\remind_notify.ps1。
+        If HasTaskExe() Then
+            strCmd = ocrQuote & TaskExe() & ocrQuote & " --run notify --title " & ocrQuote & strTitle & ocrQuote
+            strCmd = strCmd & " --message " & ocrQuote & strMsg & ocrQuote
+            CreateObject("WScript.Shell").Run strCmd, 0, False
+            Exit Sub
+        End If
         strPs1 = OcrRoot() & "\ocr\remind_notify.ps1"
         Set fso = CreateObject("Scripting.FileSystemObject")
         If Not fso.FileExists(strPs1) Then
@@ -4413,7 +4423,7 @@
         Array("序章", "https://gl.ali213.net/html/2023-12/1270483.html"), _
         Array("01 黄金甲之谜", "https://gl.ali213.net/html/2024-8/1487223.html"), _
         Array("02 泪痕碗之念", "https://ol.3dmgame.com/gl/213803.html"), _
-        Array("03 墨魂笔之踪", "https://gl.ali213.net/html/2023-11/1218869.html"), _
+        Array("03 墨魂笔之踪", "https://ol.3dmgame.com/gl/213804.html"), _
         Array("04 月光草之逝", "https://ol.3dmgame.com/gl/213809.html"), _
         Array("05 轩辕剑之陨", "https://gl.ali213.net/html/2024-9/1488319.html"), _
         Array("06 千机锁之梏", "https://ol.3dmgame.com/gl/213817.html"), _
@@ -4773,6 +4783,7 @@
     End Sub
     Sub Window_OnResize
         PinTopButtons
+        LookPinBg
         If sqMode <> "" Then PositionSqDialog
         ' 历史弹窗开着时跟着主窗口重新算尺寸与位置（与攻略弹窗同规则）
         If document.getElementById("petHistDialog").style.display = "block" Then PositionPetHistDlg
@@ -5179,11 +5190,14 @@
     Set ocrMeta = CreateObject("Scripting.Dictionary")
     Set ocrHits = CreateObject("Scripting.Dictionary")
     ocrTextArr = Array()
-    ' ===== PowerShell 启动入口 =====
-    ' 识别、捉鬼监控、环境自检、定时提醒全靠外部 ps1。安全软件（腾讯电脑管家、奇安信天擎等）
-    ' 对“无路径的 powershell”和“隐藏窗口 + 绕过执行策略 + 内联 -Command”这类组合最敏感，
-    ' 而这些调用以前散在七八处、参数各写一遍。统一收口后全路径固定（不走 PATH / App Paths）、
-    ' 参数固定，以后要调只改这里，安全软件里也只认这一种命令行形态。
+    ' ===== 后台任务入口 =====
+    ' 自检、在线更新、提醒气泡已经内置在工具箱外壳 app\shell\Toolbox.exe 里（--run env|upd|notify）：
+    ' 这三件是每次启动/常用的路径，走外壳后一个 powershell 进程都不起，安全软件少一处可拦的
+    ' “隐藏窗口 + 绕过执行策略跑脚本”。壳文件缺失（老版本升级、被杀软隔离）才回退下面的 ps1。
+    ' 识别、捉鬼监控仍靠 app\ocr\*.ps1。安全软件（腾讯电脑管家、奇安信天擎等）对“无路径的
+    ' powershell”和“隐藏窗口 + 绕过执行策略 + 内联 -Command”这类组合最敏感，而这些调用以前散在
+    ' 七八处、参数各写一遍。统一收口后全路径固定（不走 PATH / App Paths）、参数固定，以后要调
+    ' 只改这里，安全软件里也只认这一种命令行形态。
     Function PsExePath
         PsExePath = CreateObject("WScript.Shell").ExpandEnvironmentStrings("%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe")
     End Function
@@ -5194,7 +5208,24 @@
         If blnSta Then strCmd = strCmd & " -STA"
         PsCmdFile = strCmd & " -File " & ocrQuote & strPs1 & ocrQuote
     End Function
-    ' 首次自检（环境检查）：后台跑一次 ocr\env_check.ps1，缺文件 / 缺语言包只在问题变化时说一次
+    ' 工具箱外壳：内置了自检 / 在线更新 / 提醒气泡（Toolbox.exe --run <任务>）。只有 1.7.2 起
+    ' 放在工具箱根目录（与 app、ui 同级）的那份才有 --run；更早的包把外壳放在 app\shell\，那是
+    ' 纯界面外壳，不认 --run，交给它只会白等一场，所以这里只认根目录：缺了就走 ps1 兜底，
+    ' 更新脚本下一次整包下载会把新壳补到根目录。
+    Function TaskExe
+        Dim fso, strRootExe
+        TaskExe = ""
+        On Error Resume Next
+        Set fso = CreateObject("Scripting.FileSystemObject")
+        strRootExe = UpdRootDir() & "\Toolbox.exe"
+        If fso.FileExists(strRootExe) Then TaskExe = strRootExe
+        Err.Clear
+        On Error GoTo 0
+    End Function
+    Function HasTaskExe
+        HasTaskExe = (TaskExe() <> "")
+    End Function
+    ' 首次自检（环境检查）：后台跑一次自检（外壳内置，缺壳回退 ocr\env_check.ps1），缺文件 / 缺语言包只在问题变化时说一次
     envOutFile = ""
     envTry = 0
     envBusy = False
@@ -5361,7 +5392,8 @@
         EnvSetStatus "环境检查中…", ""
         Set fso = CreateObject("Scripting.FileSystemObject")
         strPs1 = EnvCheckPs1()
-        If Not fso.FileExists(strPs1) Then
+        ' 自检已内置在外壳里，ps1 只是缺壳时的兜底：两者都没有才是包没解压全
+        If Not fso.FileExists(strPs1) And Not HasTaskExe() Then
             envBusy = False
             envDone = True
             EnvSetStatus "环境有问题（点这里重查）", "#b33"
@@ -5372,8 +5404,14 @@
         envOutFile = strOut
         On Error Resume Next
         If fso.FileExists(strOut) Then fso.DeleteFile strOut, True
-        strCmd = PsCmdFile(strPs1, False)
-        strCmd = strCmd & " -OutFile " & ocrQuote & strOut & ocrQuote
+        If HasTaskExe() Then
+            ' 外壳内置自检（--run env）：不拉起 powershell 也能拿到同一份 META 结果
+            strCmd = ocrQuote & TaskExe() & ocrQuote & " --run env --root " & ocrQuote & UpdRootDir() & ocrQuote
+            strCmd = strCmd & " --out " & ocrQuote & strOut & ocrQuote
+        Else
+            strCmd = PsCmdFile(strPs1, False)
+            strCmd = strCmd & " -OutFile " & ocrQuote & strOut & ocrQuote
+        End If
         CreateObject("WScript.Shell").Run strCmd, 0, False
         Err.Clear
         On Error GoTo 0
@@ -5561,6 +5599,40 @@
     Sub UpdSilentCheck
         If updAutoOn Then UpdRun "silent"
     End Sub
+    ' 从 1.5.0 之前的版本升上来的：老版本的更新脚本不认 ui\ 与外壳，第一次更新只换了
+    ' .hta 与脚本，新界面文件没跟过来，重开仍是经典版。开窗先说一句，“检查更新”能自动补齐。
+    ' 1.7.2 起外壳在工具箱根目录（exe + 三个 dll 与 app、ui 同级），也是唯一能跑 --run 任务的位置；
+    ' 老布局把它留在 app\shell\ 的，也按“缺”算，点一次“检查更新”就会把它搬到根目录。
+    Function UpdHasFile(strDir, strRel)
+        UpdHasFile = CreateObject("Scripting.FileSystemObject").FileExists(strDir & "\" & strRel)
+    End Function
+    ' 一套外壳 = exe 与三个 dll 在同一处；拆开放（exe 在根、dll 在 app\shell）是跑不起来的
+    Function UpdShellInDir(strDir)
+        UpdShellInDir = False
+        If Not UpdHasFile(strDir, "Toolbox.exe") Then Exit Function
+        If Not UpdHasFile(strDir, "WebView2Loader.dll") Then Exit Function
+        If Not UpdHasFile(strDir, "Microsoft.Web.WebView2.Core.dll") Then Exit Function
+        If Not UpdHasFile(strDir, "Microsoft.Web.WebView2.WinForms.dll") Then Exit Function
+        UpdShellInDir = True
+    End Function
+    Sub UpdShellGapHint
+        Dim strRoot, bPage, bShell
+        strRoot = UpdRootDir()
+        bPage = False
+        bShell = False
+        On Error Resume Next
+        If Not UpdHasFile(strRoot, "ui\index.html") Then bPage = True
+        If Not UpdHasFile(strRoot, "ui\style.css") Then bPage = True
+        If Not UpdHasFile(strRoot, "ui\app.js") Then bPage = True
+        If Not UpdShellInDir(strRoot) Then bShell = True
+        Err.Clear
+        On Error GoTo 0
+        If bPage Then
+            UpdNewHint "新界面文件还没装上，点“检查更新”自动补齐，重开就是新界面"
+        ElseIf bShell Then
+            UpdNewHint "启动程序还没放进工具箱目录，点“检查更新”自动搬过来"
+        End If
+    End Sub
     Function UpdPs1
         UpdPs1 = OcrRoot() & "\ocr\update_toolbox.ps1"
     End Function
@@ -5728,6 +5800,27 @@
         ' 限高后整个弹窗矮了一截，重新摆一次居中
         OpenPetDialog "upd", updDlgScroll, True
     End Sub
+    ' 版本号已经是最新的，但新界面文件没装上（上一次更新跑的是老脚本，它不认识 ui\ 与根目录
+    ' 的启动程序；或者启动程序还留在老位置 app\shell\）：照样弹这张窗、照样用「自动更新」
+    ' 下载，只是不写“从哪版到哪版”，而是写明缺几个文件、补完重开就是新界面。
+    Sub UpdOfferGap(strLocal, strGap)
+        Dim objBox
+        updOffer = strLocal
+        On Error Resume Next
+        document.getElementById("updTitle").innerText = "补齐新界面文件"
+        document.getElementById("updBody").innerHTML = "版本已经是 <b>v" & strLocal & "</b>，但新界面还缺 " & strGap & " 个文件（页面 ui\ 或工具箱目录里的启动程序）。"
+        document.getElementById("updLink").innerText = updLink
+        document.getElementById("updNote").innerText = "点「自动更新」下载整包补齐，约 1~2 分钟，期间别关工具箱；补完重开就是新界面，本机数据都保留。"
+        document.getElementById("updNote").style.color = ""
+        Set objBox = document.getElementById("updNotes")
+        objBox.innerHTML = ""
+        objBox.style.display = "none"
+        objBox.style.height = ""
+        Err.Clear
+        On Error GoTo 0
+        updDlgShown = True
+        OpenPetDialog "upd", updDlgScroll, True
+    End Sub
     Sub UpdDlgClose
         If Not updDlgShown Then Exit Sub
         updDlgShown = False
@@ -5755,7 +5848,8 @@
         If updBusy Then Exit Sub
         Set fso = CreateObject("Scripting.FileSystemObject")
         strPs1 = UpdPs1()
-        If Not fso.FileExists(strPs1) Then
+        ' 更新逻辑已内置在外壳里（--run upd），ps1 只在缺壳时兜底；两者都没有才是包没解压全
+        If Not fso.FileExists(strPs1) And Not HasTaskExe() Then
             ' 缺脚本是包没解压全，静默检测不该为这个弹红字，安静跳过
             If strMode = "silent" Then Exit Sub
             UpdSetStatus "缺少更新脚本 ocr\update_toolbox.ps1（多半是压缩包没解压完整）", "#b33"
@@ -5797,14 +5891,25 @@
         updOutFile = strOut
         On Error Resume Next
         If fso.FileExists(strOut) Then fso.DeleteFile strOut, True
-        strCmd = PsCmdFile(strPs1, False)
-        If strMode = "check" Or strMode = "silent" Then
-            strCmd = strCmd & " -Mode check"
+        If HasTaskExe() Then
+            ' 走外壳：检查 / 下载 / 解压 / 替换全程在 Toolbox.exe 里跑，不拉起隐藏的 powershell
+            strCmd = ocrQuote & TaskExe() & ocrQuote & " --run upd"
+            If strMode = "check" Or strMode = "silent" Then
+                strCmd = strCmd & " --mode check"
+            Else
+                strCmd = strCmd & " --mode apply --no-cloud"
+            End If
+            strCmd = strCmd & " --root " & ocrQuote & UpdRootDir() & ocrQuote & " --out " & ocrQuote & strOut & ocrQuote
         Else
-            ' 自动更新这条永远带 -NoCloud：包只有 GitHub 有，别再去网盘绕一圈
-            strCmd = strCmd & " -Mode apply -NoCloud"
+            strCmd = PsCmdFile(strPs1, False)
+            If strMode = "check" Or strMode = "silent" Then
+                strCmd = strCmd & " -Mode check"
+            Else
+                ' 自动更新这条永远带 -NoCloud：包只有 GitHub 有，别再去网盘绕一圈
+                strCmd = strCmd & " -Mode apply -NoCloud"
+            End If
+            strCmd = strCmd & " -Root " & ocrQuote & UpdRootDir() & ocrQuote & " -OutFile " & ocrQuote & strOut & ocrQuote
         End If
-        strCmd = strCmd & " -Root " & ocrQuote & UpdRootDir() & ocrQuote & " -OutFile " & ocrQuote & strOut & ocrQuote
         CreateObject("WScript.Shell").Run strCmd, 0, False
         Err.Clear
         On Error GoTo 0
@@ -5896,6 +6001,9 @@
         If strStatus = "available" Or strStatus = "manual" Then
             If strRemote = "" Then
                 UpdNewHintQuiet "自动检测：没读到远程版本，稍后可点“检查更新”"
+            ElseIf strRemote = strLocal Then
+                ' 版本没变、只是缺新界面文件：别写成“有新版本 vX（当前 vX）”
+                UpdNewHint "新界面文件没装全，点“检查更新”自动补齐"
             Else
                 UpdNewHint "有新版本 v" & strRemote & "（当前 v" & strLocal & "），点“检查更新”"
             End If
@@ -6144,7 +6252,7 @@
         End If
     End Sub
     Sub UpdApply(dic)
-        Dim strStatus, strLocal, strRemote, strDetail, strAsk, lngFiles, strMsg, strLink, strNotes
+        Dim strStatus, strLocal, strRemote, strDetail, strAsk, lngFiles, strMsg, strLink, strNotes, strGap
         strStatus = ""
         strLocal = ""
         strRemote = ""
@@ -6152,6 +6260,7 @@
         strMsg = ""
         strLink = ""
         strNotes = ""
+        strGap = ""
         lngFiles = 0
         On Error Resume Next
         strStatus = dic("status")
@@ -6162,6 +6271,7 @@
         If dic("files") <> "" Then lngFiles = CLng(dic("files"))
         If dic.Exists("link") Then strLink = dic("link")
         If dic.Exists("notes") Then strNotes = dic("notes")
+        If dic.Exists("gap") Then strGap = dic("gap")
         Err.Clear
         On Error GoTo 0
         If strLink = "" Then strLink = UpdShareUrl()
@@ -6181,9 +6291,14 @@
         End If
         If strStatus = "available" Then
             If updMode = "check" Then
-                ' 不再用系统消息框：同一个弹窗里先说“从哪版到哪版”，再列这一段的改动
                 updLink = strLink
-                UpdOfferShow strLocal, strRemote, UpdNotesHtmlText(strNotes, strLocal), "点「自动更新」下载并替换本地文件，约 1~2 分钟，期间别关工具箱。本机数据都保留。"
+                ' 版本号已经是最新的，只是新界面文件没跟过来：不是新版本，改说“补齐”
+                If strMsg = "shell_gap" Then
+                    UpdOfferGap strLocal, strGap
+                Else
+                    ' 不再用系统消息框：同一个弹窗里先说“从哪版到哪版”，再列这一段的改动
+                    UpdOfferShow strLocal, strRemote, UpdNotesHtmlText(strNotes, strLocal), "点「自动更新」下载并替换本地文件，约 1~2 分钟，期间别关工具箱。本机数据都保留。"
+                End If
                 ' 窗里已经把版本和怎么更新都说全了，状态行不再重复一条
                 UpdSetStatus "", ""
             Else
@@ -6194,6 +6309,17 @@
         If strStatus = "applied" Then
             ' 自动更新成功后先关弹窗，把位置让给“更新完成”那个弹窗
             If updMode = "auto" Then UpdDlgClose
+            ' 版本没变、只是补新界面文件：不套“已更新到 vX”那张弹窗，免得让人以为又升了一版
+            If strMsg = "shell_gap_filled" Then
+                UpdDlgShow "新界面文件已补齐", "共替换 " & lngFiles & " 个文件。关闭工具箱重新打开，默认就是新界面了；经典版还在，右上角随时能切回去。"
+                ' 已经补齐了，这张窗里的“自动更新”不必再点
+                On Error Resume Next
+                document.getElementById("btnUpdAuto").disabled = True
+                Err.Clear
+                On Error GoTo 0
+                UpdSetStatus "新界面文件已补齐，关闭重开就是新界面", "#2e8b57"
+                Exit Sub
+            End If
             UpdShowDone strRemote, lngFiles, strDetail
             Exit Sub
         End If
@@ -8427,6 +8553,61 @@
         ' 日/夜文本宽度不同，重钉主题开关位置
         PinTopButtons
     End Sub
+    ' ===================== 自定义背景 =====================
+    ' 背景图是新界面「外观」里挑的那张（data\ui_look.txt 的 bg=），两个界面共用一张：
+    ' 经典版只负责把它铺上去，换图 / 清除都去新界面做。
+    Dim lookBgOn
+    lookBgOn = False
+    Sub LookApplyBg
+        Dim fso, ts, ln, eq, key, val, root, full
+        On Error Resume Next
+        Set fso = CreateObject("Scripting.FileSystemObject")
+        root = fso.GetParentFolderName(Replace(window.location.pathname, "%20", " "))
+        If Not fso.FileExists(root & "\data\ui_look.txt") Then Exit Sub
+        Set ts = fso.OpenTextFile(root & "\data\ui_look.txt", 1, False)
+        Do While Not ts.AtEndOfStream
+            ln = Trim(ts.ReadLine)
+            eq = InStr(ln, "=")
+            If eq > 1 Then
+                key = LCase(Trim(Left(ln, eq - 1)))
+                val = Trim(Mid(ln, eq + 1))
+                If key = "bg" And val <> "" Then
+                    full = root & "\data\" & val
+                    If fso.FileExists(full) Then LookShowBg full
+                End If
+            End If
+        Loop
+        ts.Close
+        Err.Clear
+        On Error GoTo 0
+    End Sub
+    ' 整屏一张图：AlphaImageLoader 的 scale 按元素尺寸拉伸（IE7 模式没有 background-size）
+    Sub LookShowBg(fullPath)
+        Dim el
+        On Error Resume Next
+        Set el = document.getElementById("lookBgLayer")
+        If el Is Nothing Then Exit Sub
+        el.style.filter = "progid:DXImageTransform.Microsoft.AlphaImageLoader(src='" & fullPath & "', sizingMethod='scale')"
+        el.style.display = "block"
+        lookBgOn = True
+        LookPinBg
+        Err.Clear
+        On Error GoTo 0
+    End Sub
+    ' 绝对定位的背景层会跟文档一起滚，滚动 / 缩放后把它拽回视口位置（与 PinTopButtons 同理）
+    Sub LookPinBg
+        Dim el
+        If Not lookBgOn Then Exit Sub
+        On Error Resume Next
+        Set el = document.getElementById("lookBgLayer")
+        If el Is Nothing Then Exit Sub
+        el.style.pixelLeft = document.body.scrollLeft
+        el.style.pixelTop = document.body.scrollTop
+        el.style.pixelWidth = document.body.clientWidth
+        el.style.pixelHeight = document.body.clientHeight
+        Err.Clear
+        On Error GoTo 0
+    End Sub
     ' ===================== 初始化与窗口生命周期 =====================
     Sub Window_OnLoad
         Dim winW, maxH, winH, chromeH
@@ -8465,6 +8646,8 @@
         EnvCheckRun
         ' 版本号只读本地 CHANGELOG.md，不联网；点“检查更新”才会去比对远程版本
         UpdShowVersion
+        ' 新界面文件缺失（旧版本的更新脚本带不全）时先提示一句，不用等自动检测或点检查更新
+        UpdShellGapHint
         ' 勾了“自动检测更新”就在窗口摆好之后静默查一次；延后 3 秒，避开启动时那次环境自检
         UpdAutoLoad
         UpdAutoPaint
@@ -8483,6 +8666,8 @@
         If winH < 400 Then winH = 400
         window.resizeTo winW, winH
         window.moveTo (screen.availWidth - winW) \ 2, (screen.availHeight - winH) \ 2
+        ' 自定义背景在新界面「外观」里挑，这里只负责铺上去（没有配置什么都不做）
+        LookApplyBg
         PinTopButtons
         document.getElementById("txtPrice").focus
     End Sub
@@ -8519,6 +8704,7 @@
         Dim scrY, scrX
         scrY = document.body.scrollTop
         scrX = document.body.scrollLeft
+        LookPinBg
         If scrX <> themeScrX Then
             ' 横向滚动会让开关脱离右缘，得整体重算
             PinTopButtons
@@ -8533,6 +8719,8 @@ function OcrUrlEncodeJs(s) { return encodeURIComponent(String(s)); }
 </script>
 </head>
 <body>
+    <!-- 自定义背景层：背景图由 LookApplyBg 填（见「自定义背景」那一段脚本） -->
+    <div id="lookBgLayer"></div>
     <input type="checkbox" id="chkTheme" class="theme-toggle-chk" onclick="ToggleTheme"><label class="theme-toggle" id="themeToggle" for="chkTheme"><span class="theme-toggle-track" id="toggleTrack"><span class="theme-toggle-knob"></span></span><span class="theme-toggle-txt" id="themeTxt">☀ 日间</span></label>
     <div class="input-bar">
         <div><label>⏰ 定时提醒（小时）：</label><select id="selRemindHour"></select></div>

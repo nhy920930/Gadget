@@ -537,6 +537,13 @@ $script:ovBgWait = [System.Drawing.Color]::FromArgb(48, 54, 62)
 # the watcher runs: banner opacity (0.25..1) and an optional flat background ($null = score colours)
 $script:ovAlpha = 0.92
 $script:ovBgPick = $null
+# Text colour picked in the toolbox ($null = the default white / light grey pair)
+$script:ovFgPick = $null
+# Extra size multiplier picked in the toolbox (0.6..2.0): 1.0 keeps the size that fits the banner
+$script:ovFontScale = 1.0
+# Rounded corners and the meta line under the answer are look options too
+$script:ovRound = $true
+$script:ovShowSub = $true
 $script:ovLookTicks = 0
 # Pixel units, not points: the banner keeps its geometry at any DPI (this process is DPI-aware)
 $script:ovFontBig = New-Object System.Drawing.Font ('Microsoft YaHei', 26, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
@@ -584,23 +591,71 @@ function ConvertTo-OverlayColor {
     return [System.Drawing.Color]::FromArgb((($n -shr 16) -band 255), (($n -shr 8) -band 255), ($n -band 255))
 }
 
+# Every look key out of the cfg in one pass, so the first read and the per-tick check cannot drift
+# apart. Anything missing or broken falls back to the default it replaces.
+function Read-OverlayLook {
+    param([string[]]$Lines)
+    $r = @{ A = 0.92; Bg = $null; Fg = $null; Fs = 1.0; Round = $true; Sub = $true }
+    foreach ($cl in @($Lines)) {
+        $pp = ([string]$cl).Split('=')
+        if ($pp.Count -ne 2) { continue }
+        $k = $pp[0].Trim().ToLowerInvariant()
+        $raw = $pp[1].Trim()
+        if ($k -eq 'a') {
+            $v = ConvertTo-OverlayAlpha $raw
+            if ($null -ne $v) { $r.A = $v }
+        } elseif ($k -eq 'bg') {
+            $v = ConvertTo-OverlayColor $raw
+            if ($null -ne $v) { $r.Bg = $v }
+        } elseif ($k -eq 'fg') {
+            $v = ConvertTo-OverlayColor $raw
+            if ($null -ne $v) { $r.Fg = $v }
+        } elseif ($k -eq 'fs') {
+            $v = 0.0
+            if ([double]::TryParse($raw, [ref]$v)) {
+                if ($v -lt 0.6) { $v = 0.6 }
+                if ($v -gt 2.0) { $v = 2.0 }
+                $r.Fs = [Math]::Round($v, 2)
+            }
+        } elseif ($k -eq 'round') {
+            $r.Round = ($raw -ne '0')
+        } elseif ($k -eq 'sub') {
+            $r.Sub = ($raw -ne '0')
+        }
+    }
+    return $r
+}
+
+# Brushes follow the picked text colour; the meta line is the same hue a step dimmer
+function Set-OverlayBrushes {
+    if ($null -ne $script:brushTitle) { $script:brushTitle.Dispose() }
+    if ($null -ne $script:brushSub) { $script:brushSub.Dispose() }
+    if ($null -ne $script:ovFgPick) {
+        $c = $script:ovFgPick
+        $script:brushTitle = New-Object System.Drawing.SolidBrush $c
+        $sr = [int]($c.R * 0.82); $sg = [int]($c.G * 0.82); $sb = [int]($c.B * 0.82)
+        $script:brushSub = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb($sr, $sg, $sb))
+    } else {
+        $script:brushTitle = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::White)
+        $script:brushSub = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(230, 230, 230))
+    }
+}
+
 if (Test-Path -LiteralPath $script:ovCfg) {
     try {
-        foreach ($cl in [System.IO.File]::ReadAllLines($script:ovCfg)) {
+        $ovAll = [System.IO.File]::ReadAllLines($script:ovCfg)
+        $ovLook = Read-OverlayLook $ovAll
+        $script:ovAlpha = $ovLook.A
+        $script:ovBgPick = $ovLook.Bg
+        $script:ovFgPick = $ovLook.Fg
+        $script:ovFontScale = $ovLook.Fs
+        $script:ovRound = $ovLook.Round
+        $script:ovShowSub = $ovLook.Sub
+        foreach ($cl in $ovAll) {
             $pp = $cl.Split('=')
             if ($pp.Length -ne 2) { continue }
             $k = $pp[0].Trim().ToLowerInvariant()
             $raw = $pp[1].Trim()
-            if ($k -eq 'a') {
-                $a = ConvertTo-OverlayAlpha $raw
-                if ($null -ne $a) { $script:ovAlpha = $a }
-                continue
-            }
-            if ($k -eq 'bg') {
-                $c = ConvertTo-OverlayColor $raw
-                if ($null -ne $c) { $script:ovBgPick = $c }
-                continue
-            }
             $v = 0
             if (-not [int]::TryParse($raw, [ref]$v)) { continue }
             if ($k -eq 'dx') { $script:ovDx = $v }
@@ -615,6 +670,9 @@ if (Test-Path -LiteralPath $script:ovCfg) {
     # Remember the version already read, so the per-tick check has nothing to do until the file changes
     try { $script:ovLookTicks = [System.IO.File]::GetLastWriteTimeUtc($script:ovCfg).Ticks } catch { }
 }
+
+# A text colour saved by the toolbox wins over the default brushes built above
+Set-OverlayBrushes
 
 function Measure-TextWidth {
     param([string]$Text, $Font)
@@ -643,9 +701,9 @@ function Get-OverlayFont {
 # shrank first, then squeezed further until the answer actually fits the width
 function Set-OverlayFonts {
     param([int]$W, [int]$H, [string]$Title)
-    $sc = [Math]::Min($W / 280.0, $H / 84.0)
+    $sc = [Math]::Min($W / 280.0, $H / 84.0) * $script:ovFontScale
     if ($sc -lt 0.45) { $sc = 0.45 }
-    if ($sc -gt 4.0) { $sc = 4.0 }
+    if ($sc -gt 6.0) { $sc = 6.0 }
     $ts = [int][Math]::Round(26 * $sc)
     if ($ts -lt 9) { $ts = 9 }
     $pad = [int]([Math]::Max(10, $W * 0.03))
@@ -723,7 +781,7 @@ function Draw-AnswerBanner {
     # The answer sits in the upper part of the banner, the meta line below it; both centred in their
     # band, so a resized banner keeps looking balanced at any size
     $pad = [int]([Math]::Max(10, $w * 0.03))
-    if ($script:ovSub.Length -gt 0) {
+    if ($script:ovShowSub -and $script:ovSub.Length -gt 0) {
         $split = [int]($h * 0.62)
         $tf = New-Object System.Drawing.RectangleF $pad, 0, ($w - $pad * 2), $split
         $sf = New-Object System.Drawing.RectangleF $pad, $split, ($w - $pad * 2), ($h - $split)
@@ -733,6 +791,31 @@ function Draw-AnswerBanner {
         $tf = New-Object System.Drawing.RectangleF $pad, 0, ($w - $pad * 2), $h
         $g.DrawString($script:ovTitle, $script:ovFontTitle, $script:brushTitle, $tf, $script:sfClip)
     }
+}
+
+# Corner shape: a rounded banner reads softer over a game screen, and the toolbox can switch it to
+# a plain rectangle. Rebuilt only when the paint signature changes.
+function Set-OverlayCorners {
+    param([int]$W, [int]$H)
+    if ($null -eq $script:form) { return }
+    $old = $script:form.Region
+    if (-not $script:ovRound) {
+        $script:form.Region = $null
+    } else {
+        $r = [Math]::Max(6, [int]([Math]::Min($W, $H) * 0.16))
+        $d = $r * 2
+        if ($d -gt $W) { $d = $W }
+        if ($d -gt $H) { $d = $H }
+        $p = New-Object System.Drawing.Drawing2D.GraphicsPath
+        $p.AddArc(0, 0, $d, $d, 180, 90)
+        $p.AddArc(($W - $d), 0, $d, $d, 270, 90)
+        $p.AddArc(($W - $d), ($H - $d), $d, $d, 0, 90)
+        $p.AddArc(0, ($H - $d), $d, $d, 90, 90)
+        $p.CloseFigure()
+        $script:form.Region = New-Object System.Drawing.Region $p
+        $p.Dispose()
+    }
+    if ($null -ne $old) { $old.Dispose() }
 }
 
 $script:form = $null
@@ -897,8 +980,13 @@ function Show-AnswerOverlay {
         $ow = [Math]::Min($capW, [Math]::Max(200, [int]$script:ovFixW))
         $oh = [Math]::Min($capH, [Math]::Max(52, [int]$script:ovFixH))
     } else {
-        $need = Measure-TextWidth $Title $script:ovFontBig
-        $needSub = Measure-TextWidth $Sub $script:ovFontSub
+        $bigFont = Get-OverlayFont ([int][Math]::Max(9, [Math]::Round(26 * $script:ovFontScale))) $true
+        $need = Measure-TextWidth $Title $bigFont
+        $needSub = 0
+        if ($script:ovShowSub) {
+            $subFont = Get-OverlayFont ([int][Math]::Max(8, [Math]::Round(14 * $script:ovFontScale))) $false
+            $needSub = Measure-TextWidth $Sub $subFont
+        }
         # +40 on the secondary line: measure vs. draw can differ a few pixels, and an answer that fits
         # must not show up as '...' just because of that
         $ow = [Math]::Max($need + 28, [Math]::Min($needSub + 40, 640))
@@ -922,7 +1010,10 @@ function Show-AnswerOverlay {
         $oy = $pos.Y
     }
 
-    $sig = $Title + '|' + $Sub + '|' + $Score + '|' + $ox + ',' + $oy + ',' + $ow + 'x' + $oh + '|' + $bg.ToArgb() + '|' + $script:ovAlpha
+    $fgKey = ''
+    if ($null -ne $script:ovFgPick) { $fgKey = $script:ovFgPick.ToArgb().ToString() }
+    $sig = $Title + '|' + $Sub + '|' + $Score + '|' + $ox + ',' + $oy + ',' + $ow + 'x' + $oh + '|' + $bg.ToArgb() +
+        '|' + $script:ovAlpha + '|' + $script:ovFontScale + '|' + $script:ovShowSub + '|' + $script:ovRound + '|' + $fgKey
     if ($sig -eq $script:ovSig -and $script:ovShown) { return }
     $script:ovSig = $sig
     $script:ovTitle = $Title
@@ -933,6 +1024,7 @@ function Show-AnswerOverlay {
     if ($script:form.BackColor.ToArgb() -ne $bg.ToArgb()) { $script:form.BackColor = $bg }
     [void][GadgetWin]::SetWindowPos($script:form.Handle, [GadgetWin]::HWND_TOPMOST, $ox, $oy, $ow, $oh,
         ([GadgetWin]::SWP_NOACTIVATE -bor [GadgetWin]::SWP_SHOWWINDOW))
+    Set-OverlayCorners $ow $oh
     $script:ovShown = $true
     $script:ovW = $ow
     $script:ovH = $oh
@@ -1105,27 +1197,24 @@ function Sync-OverlayLook {
     if ($t -eq $script:ovLookTicks) { return }
     $script:ovLookTicks = $t
     # A file without the keys (or gone) means "back to the defaults"
-    $na = 0.92
-    $nb = $null
+    $look = @{ A = 0.92; Bg = $null; Fg = $null; Fs = 1.0; Round = $true; Sub = $true }
     try {
-        if ($t -ne 0) {
-            foreach ($cl in [System.IO.File]::ReadAllLines($script:ovCfg)) {
-                $pp = $cl.Split('=')
-                if ($pp.Length -ne 2) { continue }
-                $k = $pp[0].Trim().ToLowerInvariant()
-                if ($k -eq 'a') { $v = ConvertTo-OverlayAlpha $pp[1]; if ($null -ne $v) { $na = $v } }
-                if ($k -eq 'bg') { $v = ConvertTo-OverlayColor $pp[1]; if ($null -ne $v) { $nb = $v } }
-            }
-        }
+        if ($t -ne 0) { $look = Read-OverlayLook ([System.IO.File]::ReadAllLines($script:ovCfg)) }
     } catch { return }
-    $same = ($na -eq $script:ovAlpha)
-    if ($same) {
-        if ($null -eq $nb -and $null -eq $script:ovBgPick) { return }
-        if ($null -ne $nb -and $null -ne $script:ovBgPick -and $nb.ToArgb() -eq $script:ovBgPick.ToArgb()) { return }
-    }
-    $script:ovAlpha = $na
-    $script:ovBgPick = $nb
+    $bgSame = ($null -eq $look.Bg -and $null -eq $script:ovBgPick) -or
+        ($null -ne $look.Bg -and $null -ne $script:ovBgPick -and $look.Bg.ToArgb() -eq $script:ovBgPick.ToArgb())
+    $fgSame = ($null -eq $look.Fg -and $null -eq $script:ovFgPick) -or
+        ($null -ne $look.Fg -and $null -ne $script:ovFgPick -and $look.Fg.ToArgb() -eq $script:ovFgPick.ToArgb())
+    if ($look.A -eq $script:ovAlpha -and $bgSame -and $fgSame -and $look.Fs -eq $script:ovFontScale -and
+        $look.Round -eq $script:ovRound -and $look.Sub -eq $script:ovShowSub) { return }
+    $script:ovAlpha = $look.A
+    $script:ovBgPick = $look.Bg
+    $script:ovFgPick = $look.Fg
+    $script:ovFontScale = $look.Fs
+    $script:ovRound = $look.Round
+    $script:ovShowSub = $look.Sub
     try { $script:form.Opacity = $script:ovAlpha } catch { }
+    if (-not $fgSame) { Set-OverlayBrushes }
     Refresh-AnswerOverlay
 }
 
