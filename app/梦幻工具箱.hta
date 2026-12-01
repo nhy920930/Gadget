@@ -5600,9 +5600,12 @@
         If updAutoOn Then UpdRun "silent"
     End Sub
     ' 从 1.5.0 之前的版本升上来的：老版本的更新脚本不认 ui\ 与外壳，第一次更新只换了
-    ' .hta 与脚本，新界面文件没跟过来，重开仍是经典版。开窗先说一句，“检查更新”能自动补齐。
+    ' .hta 与脚本，新界面文件没跟过来，重开仍是经典版。开窗先说一句怎么补：点“检查更新”只是比对
+    ' 版本、不下载，还得在弹窗里点一下“自动更新”才真的把包拉下来。
     ' 1.7.2 起外壳在工具箱根目录（exe + 三个 dll 与 app、ui 同级），也是唯一能跑 --run 任务的位置；
     ' 老布局把它留在 app\shell\ 的，也按“缺”算，点一次“检查更新”就会把它搬到根目录。
+    ' 文件齐了就把“打开新界面”按钮露出来：旧的 v1.3.x.exe 解包后固定拉起本经典版，
+    ' 想进新界面只能靠这个按钮，或者直接双击工具箱目录里的 Toolbox.exe。
     Function UpdHasFile(strDir, strRel)
         UpdHasFile = CreateObject("Scripting.FileSystemObject").FileExists(strDir & "\" & strRel)
     End Function
@@ -5628,11 +5631,148 @@
         Err.Clear
         On Error GoTo 0
         If bPage Then
-            UpdNewHint "新界面文件还没装上，点“检查更新”自动补齐，重开就是新界面"
+            UpdNewHint "新界面文件还没装上：点“检查更新”，再在弹窗里点“自动更新”补齐"
         ElseIf bShell Then
-            UpdNewHint "启动程序还没放进工具箱目录，点“检查更新”自动搬过来"
+            UpdNewHint "启动程序还没放进工具箱目录：点“检查更新”，再在弹窗里点“自动更新”搬过来"
+        Else
+            UpdNewHintQuiet "新界面已装好：点右边的“打开新界面”，或双击工具箱目录里的 Toolbox.exe"
         End If
+        UpdOpenPaint
     End Sub
+    ' 新界面已就位 = ui\ 三件 + 根目录那套壳（exe 与三个 dll）都在同一个目录里
+    Function UpdShellReady
+        Dim strRoot
+        UpdShellReady = False
+        strRoot = UpdRootDir()
+        If Not UpdHasFile(strRoot, "ui\index.html") Then Exit Function
+        If Not UpdHasFile(strRoot, "ui\style.css") Then Exit Function
+        If Not UpdHasFile(strRoot, "ui\app.js") Then Exit Function
+        If Not UpdShellInDir(strRoot) Then Exit Function
+        UpdShellReady = True
+    End Function
+    ' “打开新界面”按钮只在文件齐了时露出（开机、检查完、补齐后各重画一次）
+    Sub UpdOpenPaint
+        On Error Resume Next
+        If UpdShellReady() Then
+            document.getElementById("btnUpdOpen").style.display = ""
+        Else
+            document.getElementById("btnUpdOpen").style.display = "none"
+        End If
+        Err.Clear
+        On Error GoTo 0
+    End Sub
+    ' 经典版里直接把新界面拉起来：Toolbox.exe 就在工具箱根目录，起来后关掉本窗口，
+    ' 免得两个界面同时开着、各写各的配置。起不来就留在经典版里，别把窗口关了。
+    Sub UpdOpenShell
+        If Not UpdShellReady() Then
+            MsgBox "工具箱目录里还没装上新界面（ui 页面和 Toolbox.exe）：先点“检查更新”，再在弹窗里点“自动更新”补齐。", vbExclamation, "打开新界面"
+            Exit Sub
+        End If
+        On Error Resume Next
+        CreateObject("WScript.Shell").Run ocrQuote & UpdRootDir() & "\Toolbox.exe" & ocrQuote, 1, False
+        If Err.Number <> 0 Then
+            MsgBox "没能启动工具箱目录里的 Toolbox.exe：" & Err.Description, vbExclamation, "打开新界面"
+            Err.Clear
+            On Error GoTo 0
+            Exit Sub
+        End If
+        Err.Clear
+        On Error GoTo 0
+        ' 留两秒给新窗口起来，再把经典版收掉
+        window.setTimeout "UpdOpenShellClose", 2000
+    End Sub
+    Sub UpdOpenShellClose
+        window.close
+    End Sub
+    ' 更新包是 zip，里面没有那个单文件 exe 的本体，换不掉它的二进制；能做的是在原位置放一个同名
+    ' 快捷方式（指向工具箱目录里的 Toolbox.exe），再把旧 exe 改名 .old 留着，想回退还能改回来。
+    ' 只动名字里带“梦幻工具箱”的 exe（Toolbox.exe 本身不算），只看工具箱目录和它的上一级
+    ' （单文件版就是在上一级解包出 MengHuanToolbox 的）。先建快捷方式、成了才改名，失败一律静默。
+    Function UpdSwapEntry
+        Dim strRoot, strParent, lngDone
+        UpdSwapEntry = 0
+        If Not UpdShellReady() Then Exit Function
+        strRoot = UpdRootDir()
+        On Error Resume Next
+        strParent = CreateObject("Scripting.FileSystemObject").GetParentFolderName(strRoot)
+        Err.Clear
+        On Error GoTo 0
+        lngDone = UpdSwapEntryIn(strRoot, strRoot)
+        If strParent <> "" Then lngDone = lngDone + UpdSwapEntryIn(strParent, strRoot)
+        UpdSwapEntry = lngDone
+    End Function
+    Function UpdSwapEntryIn(strDir, strRoot)
+        Dim fso, objFile, objSh, objLnk, strName, strBase, strLnk, strOld, strList, arrName, i, n
+        UpdSwapEntryIn = 0
+        On Error Resume Next
+        Set fso = CreateObject("Scripting.FileSystemObject")
+        If Not fso.FolderExists(strDir) Then
+            Err.Clear
+            On Error GoTo 0
+            Exit Function
+        End If
+        ' 先把要动的名字记下来再动手：边遍历 Files 集合边改名，后面的文件可能就漏过去了
+        strList = ""
+        For Each objFile In fso.GetFolder(strDir).Files
+            strName = objFile.Name
+            If LCase(Right(strName, 4)) = ".exe" Then
+                If LCase(strName) <> "toolbox.exe" Then
+                    If InStr(1, strName, "梦幻工具箱", vbTextCompare) > 0 Or InStr(1, strName, "mengHuan", vbTextCompare) > 0 Then
+                        strList = strList & strName & vbTab
+                    End If
+                End If
+            End If
+        Next
+        Err.Clear
+        On Error GoTo 0
+        If strList = "" Then Exit Function
+        arrName = Split(strList, vbTab)
+        For i = 0 To UBound(arrName) - 1
+            strName = arrName(i)
+            strBase = Left(strName, Len(strName) - 4)
+            strLnk = strDir & "\" & strBase & ".lnk"
+            ' 第一步：快捷方式先建好，指着新界面
+            On Error Resume Next
+            Set objSh = CreateObject("WScript.Shell")
+            Set objLnk = objSh.CreateShortcut(strLnk)
+            objLnk.TargetPath = strRoot & "\Toolbox.exe"
+            objLnk.WorkingDirectory = strRoot
+            objLnk.IconLocation = strRoot & "\Toolbox.exe,0"
+            objLnk.Description = "梦幻工具箱（新界面）"
+            objLnk.Save
+            If Err.Number <> 0 Then
+                Err.Clear
+                On Error GoTo 0
+            Else
+                On Error GoTo 0
+                ' 第二步：快捷方式成了，旧 exe 才改名让位；备份名 .old、.old2… 都用完了就跳过
+                strOld = strDir & "\" & strBase & ".old"
+                n = 1
+                On Error Resume Next
+                Do While fso.FileExists(strOld) And n < 9
+                    n = n + 1
+                    strOld = strDir & "\" & strBase & ".old" & n
+                Loop
+                If fso.FileExists(strOld) Then
+                    Err.Clear
+                    On Error GoTo 0
+                Else
+                    ' 旧 exe 还在跑就改不动：把刚建的快捷方式撤掉，别让同名文件并排摆着
+                    fso.MoveFile strDir & "\" & strName, strOld
+                    If Err.Number = 0 Then
+                        UpdSwapEntryIn = UpdSwapEntryIn + 1
+                    Else
+                        Err.Clear
+                        fso.DeleteFile strLnk, True
+                    End If
+                    Err.Clear
+                    On Error GoTo 0
+                End If
+            End If
+        Next
+        Err.Clear
+        On Error GoTo 0
+    End Function
     Function UpdPs1
         UpdPs1 = OcrRoot() & "\ocr\update_toolbox.ps1"
     End Function
@@ -5738,6 +5878,21 @@
             UpdSetStatus strText, strColor
         End If
     End Sub
+    ' 更新弹窗底部按钮只有两种形态：平时“自动更新 / 打开下载页 / 稍后再说”，
+    ' 补齐成功那张只留“打开新界面”。开窗必调一次，免得上一窗的形态带到下一窗。
+    Sub UpdDlgButtons(bShell)
+        On Error Resume Next
+        If bShell Then
+            document.getElementById("btnUpdShell").style.display = ""
+            document.getElementById("btnUpdAuto").style.display = "none"
+        Else
+            document.getElementById("btnUpdShell").style.display = "none"
+            document.getElementById("btnUpdAuto").style.display = ""
+            document.getElementById("btnUpdAuto").disabled = False
+        End If
+        Err.Clear
+        On Error GoTo 0
+    End Sub
     ' 网盘上先看到新版本时用这个弹窗：链接可点（交给默认浏览器，不在 HTA 里跳走），
     ' 旁边一个“自动更新”按钮改走 GitHub 下载，下载不成就留在窗里说明只能手动下载
     Sub UpdDlgShow(strTitle, strBody)
@@ -5747,6 +5902,8 @@
         document.getElementById("updBody").innerHTML = strBody
         document.getElementById("updLink").innerText = updLink
         document.getElementById("updNote").innerText = ""
+        ' 上一窗可能是“补齐成功”，按钮换成了“打开新界面”：每次开窗先把按钮还原
+        UpdDlgButtons False
         ' 失败提示不带更新说明：上一次的说明区块要收起来，否则会挂在原因下面
         Set objNotes = document.getElementById("updNotes")
         objNotes.innerHTML = ""
@@ -5770,6 +5927,7 @@
         document.getElementById("updLink").innerText = updLink
         document.getElementById("updNote").innerText = strNote
         document.getElementById("updNote").style.color = ""
+        UpdDlgButtons False
         Set objBox = document.getElementById("updNotes")
         objBox.innerHTML = strNotes
         objBox.style.height = ""
@@ -5810,8 +5968,9 @@
         document.getElementById("updTitle").innerText = "补齐新界面文件"
         document.getElementById("updBody").innerHTML = "版本已经是 <b>v" & strLocal & "</b>，但新界面还缺 " & strGap & " 个文件（页面 ui\ 或工具箱目录里的启动程序）。"
         document.getElementById("updLink").innerText = updLink
-        document.getElementById("updNote").innerText = "点「自动更新」下载整包补齐，约 1~2 分钟，期间别关工具箱；补完重开就是新界面，本机数据都保留。"
+        document.getElementById("updNote").innerText = "点「自动更新」下载整包补齐，约 1~2 分钟，期间别关工具箱；补完点「打开新界面」，或双击工具箱目录里的 Toolbox.exe（旧的那个 v1.3.x.exe 只会打开本经典版）。本机数据都保留。"
         document.getElementById("updNote").style.color = ""
+        UpdDlgButtons False
         Set objBox = document.getElementById("updNotes")
         objBox.innerHTML = ""
         objBox.style.display = "none"
@@ -6003,7 +6162,7 @@
                 UpdNewHintQuiet "自动检测：没读到远程版本，稍后可点“检查更新”"
             ElseIf strRemote = strLocal Then
                 ' 版本没变、只是缺新界面文件：别写成“有新版本 vX（当前 vX）”
-                UpdNewHint "新界面文件没装全，点“检查更新”自动补齐"
+                UpdNewHint "新界面文件没装全，点“检查更新”，再在弹窗里点“自动更新”补齐"
             Else
                 UpdNewHint "有新版本 v" & strRemote & "（当前 v" & strLocal & "），点“检查更新”"
             End If
@@ -6196,7 +6355,7 @@
     ' 更新成功后的弹窗：写明升到哪个版本、这次加/修了什么，替掉原来只说“已更新”的消息框。
     ' 跨版本升级时把中间每一节都列出来，玩家一眼能看到自己错过了什么。
     Sub UpdShowDone(strVer, lngFiles, strDetail)
-        Dim strNotes, strNote, objBody, lngMax, lngNeed
+        Dim strNotes, strNote, objBody, lngMax, lngNeed, lngSwap
         strNotes = UpdNotesHtml(updLocal)
         If strNotes = "" Then
             strNotes = "<div class=""upd-done-p"">这次没读到更新说明（CHANGELOG.md 里没有比升级前更新的小节），完整记录见工具箱目录下的 CHANGELOG.md。</div>"
@@ -6212,6 +6371,9 @@
             UpdSetStatus "已更新到 v" & strVer & "，但有文件没能替换（重开工具箱后再点一次检查更新）", "#b33"
         Else
             UpdSetStatus "已更新到 v" & strVer & "，关闭重开生效", "#2e8b57"
+            ' 顺手把旁边那些旧的单文件启动器换成指向新界面的快捷方式，免得重开后又落回旧那个
+            lngSwap = UpdSwapEntry()
+            If lngSwap > 0 Then strNote = strNote & "另外把 " & lngSwap & " 个旧的单文件启动器换成了指向新界面的快捷方式，旧的改名 .old 留着。桌面上原来那个旧图标会失效，把工具箱目录里同名的那个（带箭头）拖到桌面就行。"
         End If
         ' 盘上已经是新版本了，版本号跟着改成新的（重开后的页面读到的也是它）
         updLocal = strVer
@@ -6219,6 +6381,15 @@
         On Error Resume Next
         document.getElementById("updDoneTitle").innerText = "已更新到 v" & strVer
         document.getElementById("updDoneLead").innerHTML = "共替换 " & lngFiles & " 个文件，关闭工具箱重新打开后生效。这一版加/修了什么："
+        ' 新界面文件这次跟着一起换上了：把“打开新界面”也摆出来（旧的 v1.3.x.exe 只会开经典版），
+        ' 开窗时那句“新界面还没装上”也一并收掉
+        If UpdShellReady() Then
+            document.getElementById("btnUpdDoneShell").style.display = ""
+            UpdNewHint ""
+        Else
+            document.getElementById("btnUpdDoneShell").style.display = "none"
+        End If
+        UpdOpenPaint
         document.getElementById("updDoneScroll").innerHTML = strNotes
         document.getElementById("updDoneNote").innerText = strNote
         ' 有文件没换成是问题，整行换成红字，扫一眼就知道要去重开补齐
@@ -6252,7 +6423,7 @@
         End If
     End Sub
     Sub UpdApply(dic)
-        Dim strStatus, strLocal, strRemote, strDetail, strAsk, lngFiles, strMsg, strLink, strNotes, strGap
+        Dim strStatus, strLocal, strRemote, strDetail, strAsk, lngFiles, strMsg, strLink, strNotes, strGap, strExtra, lngSwap
         strStatus = ""
         strLocal = ""
         strRemote = ""
@@ -6311,13 +6482,16 @@
             If updMode = "auto" Then UpdDlgClose
             ' 版本没变、只是补新界面文件：不套“已更新到 vX”那张弹窗，免得让人以为又升了一版
             If strMsg = "shell_gap_filled" Then
-                UpdDlgShow "新界面文件已补齐", "共替换 " & lngFiles & " 个文件。关闭工具箱重新打开，默认就是新界面了；经典版还在，右上角随时能切回去。"
-                ' 已经补齐了，这张窗里的“自动更新”不必再点
-                On Error Resume Next
-                document.getElementById("btnUpdAuto").disabled = True
-                Err.Clear
-                On Error GoTo 0
-                UpdSetStatus "新界面文件已补齐，关闭重开就是新界面", "#2e8b57"
+                ' 顺手把旁边那些旧的单文件启动器换成指向新界面的快捷方式；换成了就不必再说旧 exe 只会开经典版
+                strExtra = "原来的 v1.3.x.exe 只会打开这个经典版"
+                lngSwap = UpdSwapEntry()
+                If lngSwap > 0 Then strExtra = "另外把 " & lngSwap & " 个旧的单文件启动器换成了指向新界面的快捷方式（旧的改名 .old 留着），双击同名的那个也一样进新界面"
+                UpdDlgShow "新界面文件已补齐", "共替换 " & lngFiles & " 个文件。新界面就是工具箱目录里的 <b>Toolbox.exe</b>：点下面的「打开新界面」直接进去（或双击它）；以后启动也用它，" & strExtra & "。本机数据都保留。"
+                ' 已经补齐了：这张窗里换成“打开新界面”，不必再点“自动更新”；开窗时那句“还没装上”也该收了
+                UpdDlgButtons True
+                UpdNewHint ""
+                UpdOpenPaint
+                UpdSetStatus "新界面已就位，点“打开新界面”", "#2e8b57"
                 Exit Sub
             End If
             UpdShowDone strRemote, lngFiles, strDetail
@@ -8973,7 +9147,7 @@ function OcrUrlEncodeJs(s) { return encodeURIComponent(String(s)); }
         <div class="mnt-hist" id="mntHistBox" style="display: none;"></div>
     </div>
     <div class="input-bar upd-bar">
-        <div class="upd-line"><label class="upd-title">🔄 工具箱更新：</label><span class="tip" id="updVer">版本 —</span><button class="pet-secondary-btn" id="btnUpdCheck" onclick="UpdCheck">检查更新</button><label class="upd-auto-option"><input type="checkbox" id="chkUpdAuto" onclick="UpdAutoToggle">自动检测更新</label></div>
+        <div class="upd-line"><label class="upd-title">🔄 工具箱更新：</label><span class="tip" id="updVer">版本 —</span><button class="pet-secondary-btn" id="btnUpdCheck" onclick="UpdCheck">检查更新</button><button class="pet-secondary-btn" id="btnUpdOpen" onclick="UpdOpenShell" style="display: none;" title="工具箱目录里已经装好新界面：点这里直接打开（就是 Toolbox.exe）">打开新界面</button><label class="upd-auto-option"><input type="checkbox" id="chkUpdAuto" onclick="UpdAutoToggle">自动检测更新</label></div>
         <div class="upd-msg"><span class="tip" id="updNewHint"></span> <span class="tip" id="updStatus"></span></div>
     </div>
     <div id="petCostOverlay" onclick="PetCostCancel"></div>
@@ -9005,7 +9179,7 @@ function OcrUrlEncodeJs(s) { return encodeURIComponent(String(s)); }
         <div id="updNotes"></div>
         <div class="pet-cost-note">手动下载：<a id="updLink" href="#" onclick="UpdDlgOpen" title="点击用默认浏览器打开分享页">—</a></div>
         <div id="updNote"></div>
-        <div class="pet-cost-btns"><button class="sq-dialog-btn" id="btnUpdAuto" onclick="UpdDlgAuto">自动更新</button><button class="sq-dialog-btn" onclick="UpdDlgOpen">打开下载页</button><button class="sq-dialog-btn" onclick="UpdDlgClose">稍后再说</button></div>
+        <div class="pet-cost-btns"><button class="sq-dialog-btn" id="btnUpdShell" onclick="UpdOpenShell" style="display: none;">打开新界面</button><button class="sq-dialog-btn" id="btnUpdAuto" onclick="UpdDlgAuto">自动更新</button><button class="sq-dialog-btn" onclick="UpdDlgOpen">打开下载页</button><button class="sq-dialog-btn" onclick="UpdDlgClose">稍后再说</button></div>
     </div>
     <div id="updDoneOverlay" onclick="UpdDoneClose"></div>
     <div id="updDoneDialog">
@@ -9013,7 +9187,7 @@ function OcrUrlEncodeJs(s) { return encodeURIComponent(String(s)); }
         <div id="updDoneLead"></div>
         <div id="updDoneScroll"></div>
         <div id="updDoneNote"></div>
-        <div class="pet-cost-btns"><button class="sq-dialog-btn" onclick="UpdDoneClose">知道了</button></div>
+        <div class="pet-cost-btns"><button class="sq-dialog-btn" id="btnUpdDoneShell" onclick="UpdOpenShell" style="display: none;">打开新界面</button><button class="sq-dialog-btn" onclick="UpdDoneClose">知道了</button></div>
     </div>
     <div id="sqOverlay" onclick="CloseSq"></div>
     <div id="sqDialog">
