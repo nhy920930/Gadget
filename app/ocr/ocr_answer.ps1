@@ -669,6 +669,17 @@ function Test-RectHit {
     return (($Ax -lt ($Bx + $Bw)) -and ($Bx -lt ($Ax + $Aw)) -and ($Ay -lt ($By + $Bh)) -and ($By -lt ($Ay + $Ah)))
 }
 
+# Where the banner may live: all screens together, not the game window. The spot is still stored as
+# an offset inside the client so the banner keeps following the window, but the window is no longer
+# a fence - parking the banner beside / above the game is the point of dragging it out.
+function Get-OverlayScreenRect {
+    $l = [GadgetWin]::GetSystemMetrics(76)
+    $t = [GadgetWin]::GetSystemMetrics(77)
+    $w = [GadgetWin]::GetSystemMetrics(78)
+    $h = [GadgetWin]::GetSystemMetrics(79)
+    return @{ L = $l; T = $t; R = ($l + $w); B = ($t + $h) }
+}
+
 # Default spot: centred on the client's top edge. A hand-picked read box that covers the top strip
 # moves the banner to the bottom, otherwise the next capture would read the banner's own text back.
 function Get-DefaultOverlayPos {
@@ -873,14 +884,18 @@ function Show-AnswerOverlay {
     }
 
     # A size the user pulled out with the corner grip wins; without one the banner fits the answer
-    # (a narrow client must still fit, so the auto width is capped by the client).
+    # (a narrow client must still fit, so the auto width is capped by the client). A size the user
+    # picked is only capped by the screens, because it may be drawn outside the game window.
+    $scr = Get-OverlayScreenRect
     $maxW = 760
     if ($Ww -gt 0) { $maxW = [Math]::Min(900, [Math]::Max(340, $Ww - 24)) }
     $maxH = 400
     if ($Wh -gt 0) { $maxH = [Math]::Min(400, [Math]::Max(120, $Wh - 24)) }
     if ($null -ne $script:ovFixW -and $null -ne $script:ovFixH) {
-        $ow = [Math]::Min($maxW, [Math]::Max(200, [int]$script:ovFixW))
-        $oh = [Math]::Min($maxH, [Math]::Max(52, [int]$script:ovFixH))
+        $capW = [Math]::Min(900, [Math]::Max(200, $scr.R - $scr.L))
+        $capH = [Math]::Min(400, [Math]::Max(52, $scr.B - $scr.T))
+        $ow = [Math]::Min($capW, [Math]::Max(200, [int]$script:ovFixW))
+        $oh = [Math]::Min($capH, [Math]::Max(52, [int]$script:ovFixH))
     } else {
         $need = Measure-TextWidth $Title $script:ovFontBig
         $needSub = Measure-TextWidth $Sub $script:ovFontSub
@@ -895,11 +910,12 @@ function Show-AnswerOverlay {
     $script:ovWx = $Wx; $script:ovWy = $Wy; $script:ovWw = $Ww; $script:ovWh = $Wh
     $script:ovCx = $Cx; $script:ovCy = $Cy; $script:ovCw = $Cw; $script:ovCh = $Ch
     if ($null -ne $script:ovDx -and $Ww -gt 0) {
-        # Where the user dragged it to: keep that offset inside the client so it follows the window
+        # Where the user dragged it to: the offset is still kept inside the client, so the banner
+        # keeps following the window, but the window is not a fence any more - only the screens are.
         $ox = $Wx + $script:ovDx
         $oy = $Wy + $script:ovDy
-        $ox = [Math]::Max($Wx, [Math]::Min($ox, $Wx + $Ww - $ow))
-        $oy = [Math]::Max($Wy, [Math]::Min($oy, $Wy + $Wh - $oh))
+        $ox = [Math]::Max($scr.L, [Math]::Min($ox, $scr.R - $ow))
+        $oy = [Math]::Max($scr.T, [Math]::Min($oy, $scr.B - $oh))
     } else {
         $pos = Get-DefaultOverlayPos $Wx $Wy $Ww $Wh $ow $oh $Cx $Cy $Cw $Ch
         $ox = $pos.X
@@ -964,16 +980,14 @@ function Sync-OverlayGrip {
     }
 }
 
-# Move the banner (and its grip) to a screen position, kept inside the client
+# Move the banner (and its grip) to a screen position, kept inside the screens - which is more room
+# than the game window, so it can be parked beside / above the client instead of on top of it
 function Move-AnswerOverlay {
     param([int]$X, [int]$Y)
     if ($null -eq $script:form -or -not $script:ovShown) { return }
-    $ox = $X
-    $oy = $Y
-    if ($script:ovWw -gt 0) {
-        $ox = [Math]::Max($script:ovWx, [Math]::Min($ox, $script:ovWx + $script:ovWw - $script:ovW))
-        $oy = [Math]::Max($script:ovWy, [Math]::Min($oy, $script:ovWy + $script:ovWh - $script:ovH))
-    }
+    $scr = Get-OverlayScreenRect
+    $ox = [Math]::Max($scr.L, [Math]::Min($X, $scr.R - $script:ovW))
+    $oy = [Math]::Max($scr.T, [Math]::Min($Y, $scr.B - $script:ovH))
     $script:ovX = $ox
     $script:ovY = $oy
     [void][GadgetWin]::SetWindowPos($script:form.Handle, [GadgetWin]::HWND_TOPMOST, $ox, $oy, 0, 0,
@@ -982,21 +996,14 @@ function Move-AnswerOverlay {
     Sync-OverlayGrip
 }
 
-# Apply a pixel size to the banner: window, text scale and both grips follow. Kept inside the client
-# as far as possible so the answer never ends up half off-screen
+# Apply a pixel size to the banner: window, text scale and both grips follow. Capped by the room left
+# on the screens, so growing it can never push the banner past the edge it currently sits at
 function Apply-OverlaySize {
     param([int]$W, [int]$H)
     if ($null -eq $script:form -or -not $script:ovShown) { return }
-    $maxW = 900
-    $maxH = 400
-    if ($script:ovWw -gt 0) {
-        $maxW = [Math]::Min(900, [Math]::Max(340, $script:ovWw - 24))
-        $maxH = [Math]::Min(400, [Math]::Max(120, $script:ovWh - 24))
-        $room = $script:ovWx + $script:ovWw - $script:ovX
-        if ($room -gt 200 -and $room -lt $maxW) { $maxW = $room }
-        $room = $script:ovWy + $script:ovWh - $script:ovY
-        if ($room -gt 52 -and $room -lt $maxH) { $maxH = $room }
-    }
+    $scr = Get-OverlayScreenRect
+    $maxW = [Math]::Min(900, [Math]::Max(200, $scr.R - $script:ovX))
+    $maxH = [Math]::Min(400, [Math]::Max(52, $scr.B - $script:ovY))
     $nw = [Math]::Min($maxW, [Math]::Max(200, $W))
     $nh = [Math]::Min($maxH, [Math]::Max(52, $H))
     $script:ovW = $nw
