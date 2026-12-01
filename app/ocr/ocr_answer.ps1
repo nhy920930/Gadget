@@ -11,12 +11,18 @@ param(
     [int]$TopN = 3,
     [int]$Watch = 0,
     [string]$StopFile = '',
-    [string]$PidFile = ''
+    [string]$PidFile = '',
+    # Realtime only: paint the recognized answer as a passthrough banner over the game client.
+    # -NoOverlay keeps the plain behaviour (headless runs, checks that only want the result file).
+    [switch]$NoOverlay,
+    # Proof screenshot of the banner, rendered off the same paint routine (no client needed).
+    [string]$OverlayShot = ''
 )
 
 $ErrorActionPreference = 'Stop'
 
 Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 
 $cs = @'
@@ -41,6 +47,21 @@ public class GadgetWin
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] public static extern int GetSystemMetrics(int n);
+    [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
+    [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr h, int i, int v);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vk);
+
+    // Answer banner styles: topmost, click-through, never activated, no taskbar entry
+    public const int GWL_EXSTYLE = -20;
+    public const int WS_EX_TRANSPARENT = 0x00000020;
+    public const int WS_EX_TOOLWINDOW = 0x00000080;
+    public const int WS_EX_NOACTIVATE = 0x08000000;
+    public const uint SWP_NOSIZE = 0x0001;
+    public const uint SWP_NOMOVE = 0x0002;
+    public const uint SWP_NOACTIVATE = 0x0010;
+    public const uint SWP_SHOWWINDOW = 0x0040;
+    public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
 
     [StructLayout(LayoutKind.Sequential)]
     public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
@@ -323,6 +344,9 @@ $lastSig = ""
 $lastLines = @()
 $lastHits = @()
 $lastThumb = $null
+# Banner state: rank-1 score / runner-up answer survive ticks that reuse the last OCR result
+$ovScore = 0
+$ovAlt = ''
 $runNo = 0
 $swAll = $null
 $swOcr = $null
@@ -437,6 +461,746 @@ if ($Watch -gt 0 -and $PidFile.Length -gt 0) {
     try { [System.IO.File]::WriteAllText($PidFile, [string]$PID, (New-Object System.Text.UTF8Encoding $false)) } catch { }
 }
 
+# ---------------------------------------------------------------- answer banner
+# Realtime mode paints the answer on a passthrough banner pinned over the game client: while a
+# question is up, the answer is the only thing worth looking at. Same window recipe as
+# ghost_monitor.ps1 (topmost + NOACTIVATE + TRANSPARENT + TOOLWINDOW): the watcher only captures
+# while the client owns the foreground, so the banner must never take the focus or swallow a click.
+$lblAnswer = -join ([char]0x7B54, [char]0x6848)     # 'answer'
+$lblQuestion = -join ([char]0x9898, [char]0x76EE)   # 'question'
+$lblAlt = -join ([char]0x5907, [char]0x9009)        # 'runner-up'
+$lblScore = -join ([char]0x5339, [char]0x914D)      # 'match'
+$colonChar = [string][char]0xFF1A
+$dotChar = [string][char]0x00B7
+# Waiting texts (the banner stays up while recognition runs): 'waiting for a question...', 'no bank
+# match', plus the two hint lines underneath
+$lblWait = -join ([char]0x7B49, [char]0x5F85, [char]0x9898, [char]0x76EE)
+$lblNoMatch = -join ([char]0x672A, [char]0x5339, [char]0x914D, [char]0x5230, [char]0x9898, [char]0x5E93, [char]0x7B54, [char]0x6848)
+$lblScanHint = -join ([char]0x5B9E, [char]0x65F6, [char]0x8BC6, [char]0x522B, [char]0x4E2D, [char]0xFF0C, [char]0x5207, [char]0x5230, [char]0x6E38, [char]0x620F, [char]0x7A97, [char]0x53E3, [char]0x7B54, [char]0x9898)
+$lblTikuHint = -join ([char]0x8BC6, [char]0x522B, [char]0x4E2D, [char]0xFF0C, [char]0x53EF, [char]0x70B9, [char]0x7F51, [char]0x9875, [char]0x641C, [char]0x7D22, [char]0x6216, [char]0x8865, [char]0x8FDB, [char]0x9898, [char]0x5E93)
+
+$script:ovTitle = ''
+$script:ovSub = ''
+$script:ovGeo = ''
+$script:ovSig = ''
+$script:ovShown = $false
+$script:ovW = 0
+$script:ovH = 0
+# Placement (screen coords), the client rect the banner is pinned to, and the tiny grip that carries
+# it. The banner itself stays click-through; only the grip takes the mouse.
+$script:ovX = 0
+$script:ovY = 0
+$script:ovWx = 0
+$script:ovWy = 0
+$script:ovWw = 0
+$script:ovWh = 0
+$script:ovCx = 0
+$script:ovCy = 0
+$script:ovCw = 0
+$script:ovCh = 0
+$script:ovDx = $null      # $null = default spot; otherwise the offset the user dragged it to
+$script:ovDy = $null
+$script:ovClickTicks = 0
+# Drag in progress: the grip reports the mouse itself, these keep the press offset and the start spot
+$script:ovDrag = $false
+$script:ovDragOffX = 0
+$script:ovDragOffY = 0
+$script:ovDragStartX = 0
+$script:ovDragStartY = 0
+$script:ovGrip = $null
+$script:ovGripX = 0
+$script:ovGripY = 0
+$script:ovGripW = 22
+$script:ovGripH = 22
+# Size the user pulled out with the corner grip ($null = fit the text); text scales with it
+$script:ovFixW = $null
+$script:ovFixH = $null
+$script:ovResize = $false
+$script:ovRzStartW = 0
+$script:ovRzStartH = 0
+$script:ovRzCursorX = 0
+$script:ovRzCursorY = 0
+$script:ovRzPrevFixW = $null
+$script:ovRzPrevFixH = $null
+$script:ovRzClickTicks = 0
+$script:ovRzDown = 0
+$script:ovRzGrip = $null
+$script:ovRzGripX = 0
+$script:ovRzGripY = 0
+$script:ovRzGripW = 22
+$script:ovRzGripH = 22
+$script:ovBg = [System.Drawing.Color]::FromArgb(22, 102, 58)
+$script:ovBgMid = [System.Drawing.Color]::FromArgb(146, 100, 18)
+$script:ovBgLow = [System.Drawing.Color]::FromArgb(150, 52, 44)
+$script:ovBgWait = [System.Drawing.Color]::FromArgb(48, 54, 62)
+# Look picked in the toolbox, stored in the same cfg file as the spot / size so it can change while
+# the watcher runs: banner opacity (0.25..1) and an optional flat background ($null = score colours)
+$script:ovAlpha = 0.92
+$script:ovBgPick = $null
+$script:ovLookTicks = 0
+# Pixel units, not points: the banner keeps its geometry at any DPI (this process is DPI-aware)
+$script:ovFontBig = New-Object System.Drawing.Font ('Microsoft YaHei', 26, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+$script:ovFontSub = New-Object System.Drawing.Font ('Microsoft YaHei', 14, [System.Drawing.GraphicsUnit]::Pixel)
+$script:ovFontTitle = $script:ovFontBig
+$script:ovFontSubCur = $script:ovFontSub
+# Fonts are rebuilt when the banner is resized, so keep one instance per pixel size
+$script:ovFontCache = @{}
+$script:ovScoreCur = 0
+$script:brushTitle = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::White)
+$script:brushSub = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(230, 230, 230))
+# Scratch surface for measuring strings before choosing the banner width / font
+$script:measBmp = New-Object System.Drawing.Bitmap 1, 1
+$script:measG = [System.Drawing.Graphics]::FromImage($script:measBmp)
+$script:measG.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
+$script:sfTight = [System.Drawing.StringFormat]::GenericTypographic
+$script:sfClip = New-Object System.Drawing.StringFormat
+$script:sfClip.Trimming = [System.Drawing.StringTrimming]::EllipsisCharacter
+$script:sfClip.FormatFlags = [System.Drawing.StringFormatFlags]::NoWrap
+$script:sfClip.LineAlignment = [System.Drawing.StringAlignment]::Center
+
+# Placement the user dragged to: stored as an offset inside the client (so the banner keeps following
+# the game window) in app\data\ocr_overlay.txt. A missing / broken file just means "default spot".
+$script:ovCfg = Join-Path (Split-Path -Parent $PSScriptRoot) 'data\ocr_overlay.txt'
+
+# Opacity value out of the cfg (percent style numbers such as 0.55); $null when it is not a number
+function ConvertTo-OverlayAlpha {
+    param([string]$Raw)
+    $v = 0.0
+    if (-not [double]::TryParse($Raw.Trim(), [ref]$v)) { return $null }
+    $v = [Math]::Round($v, 2)
+    if ($v -lt 0.25) { $v = 0.25 }
+    if ($v -gt 1.0) { $v = 1.0 }
+    return $v
+}
+
+# Background out of the cfg as RRGGBB hex; $null when it is not 6 hex digits
+function ConvertTo-OverlayColor {
+    param([string]$Raw)
+    $s = $Raw.Trim()
+    if ($s.Length -ne 6) { return $null }
+    $n = 0
+    if (-not [int]::TryParse($s, [System.Globalization.NumberStyles]::HexNumber,
+            [System.Globalization.CultureInfo]::InvariantCulture, [ref]$n)) { return $null }
+    return [System.Drawing.Color]::FromArgb((($n -shr 16) -band 255), (($n -shr 8) -band 255), ($n -band 255))
+}
+
+if (Test-Path -LiteralPath $script:ovCfg) {
+    try {
+        foreach ($cl in [System.IO.File]::ReadAllLines($script:ovCfg)) {
+            $pp = $cl.Split('=')
+            if ($pp.Length -ne 2) { continue }
+            $k = $pp[0].Trim().ToLowerInvariant()
+            $raw = $pp[1].Trim()
+            if ($k -eq 'a') {
+                $a = ConvertTo-OverlayAlpha $raw
+                if ($null -ne $a) { $script:ovAlpha = $a }
+                continue
+            }
+            if ($k -eq 'bg') {
+                $c = ConvertTo-OverlayColor $raw
+                if ($null -ne $c) { $script:ovBgPick = $c }
+                continue
+            }
+            $v = 0
+            if (-not [int]::TryParse($raw, [ref]$v)) { continue }
+            if ($k -eq 'dx') { $script:ovDx = $v }
+            if ($k -eq 'dy') { $script:ovDy = $v }
+            if ($k -eq 'w') { $script:ovFixW = $v }
+            if ($k -eq 'h') { $script:ovFixH = $v }
+        }
+    } catch { }
+    # Both halves are needed: a lone dx is treated as "not set"
+    if ($null -eq $script:ovDx -or $null -eq $script:ovDy) { $script:ovDx = $null; $script:ovDy = $null }
+    if ($null -eq $script:ovFixW -or $null -eq $script:ovFixH) { $script:ovFixW = $null; $script:ovFixH = $null }
+    # Remember the version already read, so the per-tick check has nothing to do until the file changes
+    try { $script:ovLookTicks = [System.IO.File]::GetLastWriteTimeUtc($script:ovCfg).Ticks } catch { }
+}
+
+function Measure-TextWidth {
+    param([string]$Text, $Font)
+    if ($null -eq $Text -or $Text.Length -eq 0) { return 0 }
+    $s = $script:measG.MeasureString($Text, $Font, (New-Object System.Drawing.SizeF 8000, 400), $script:sfTight)
+    return [int][Math]::Ceiling($s.Width)
+}
+
+# Font for one pixel size, cached: a resize rebuilds the fonts on every mouse move
+function Get-OverlayFont {
+    param([int]$Size, [bool]$Bold)
+    if ($Size -lt 8) { $Size = 8 }
+    $key = [string]$Size
+    if ($Bold) { $key = $key + 'b' } else { $key = $key + 'r' }
+    $f = $script:ovFontCache[$key]
+    if ($null -eq $f) {
+        $st = [System.Drawing.FontStyle]::Regular
+        if ($Bold) { $st = [System.Drawing.FontStyle]::Bold }
+        $f = New-Object System.Drawing.Font ('Microsoft YaHei', $Size, $st, [System.Drawing.GraphicsUnit]::Pixel)
+        $script:ovFontCache[$key] = $f
+    }
+    return $f
+}
+
+# Text follows the banner: 26px answer on the default 84px height, scaled by whichever side the user
+# shrank first, then squeezed further until the answer actually fits the width
+function Set-OverlayFonts {
+    param([int]$W, [int]$H, [string]$Title)
+    $sc = [Math]::Min($W / 280.0, $H / 84.0)
+    if ($sc -lt 0.45) { $sc = 0.45 }
+    if ($sc -gt 4.0) { $sc = 4.0 }
+    $ts = [int][Math]::Round(26 * $sc)
+    if ($ts -lt 9) { $ts = 9 }
+    $pad = [int]([Math]::Max(10, $W * 0.03))
+    $maxText = $W - $pad * 2
+    for ($i = 0; $i -lt 4; $i++) {
+        $need = Measure-TextWidth $Title (Get-OverlayFont $ts $true)
+        if ($need -le $maxText -or $ts -le 9) { break }
+        $ts = [int][Math]::Floor($ts * $maxText / $need)
+        if ($ts -lt 9) { $ts = 9 }
+    }
+    $ss = [int][Math]::Round(14 * $sc)
+    if ($ss -lt 8) { $ss = 8 }
+    if ($ss -gt ($ts - 2)) { $ss = [Math]::Max(8, $ts - 2) }
+    $script:ovFontTitle = Get-OverlayFont $ts $true
+    $script:ovFontSubCur = Get-OverlayFont $ss $false
+}
+
+function Test-RectHit {
+    param([int]$Ax, [int]$Ay, [int]$Aw, [int]$Ah, [int]$Bx, [int]$By, [int]$Bw, [int]$Bh)
+    if ($Aw -le 0 -or $Ah -le 0 -or $Bw -le 0 -or $Bh -le 0) { return $false }
+    return (($Ax -lt ($Bx + $Bw)) -and ($Bx -lt ($Ax + $Aw)) -and ($Ay -lt ($By + $Bh)) -and ($By -lt ($Ay + $Ah)))
+}
+
+# Default spot: centred on the client's top edge. A hand-picked read box that covers the top strip
+# moves the banner to the bottom, otherwise the next capture would read the banner's own text back.
+function Get-DefaultOverlayPos {
+    param([int]$Wx, [int]$Wy, [int]$Ww, [int]$Wh, [int]$Ow, [int]$Oh, [int]$Cx, [int]$Cy, [int]$Cw, [int]$Ch)
+    if ($Ww -le 0) { return @{ X = 40; Y = 40 } }
+    $ox = $Wx + [int](($Ww - $Ow) / 2)
+    $oy = $Wy + 10
+    if (Test-RectHit $ox $oy $Ow $Oh $Cx $Cy $Cw $Ch) {
+        $oy = $Wy + $Wh - $Oh - 10
+        if ($oy -lt ($Wy + 10)) { $oy = $Wy + 10 }
+    }
+    return @{ X = $ox; Y = $oy }
+}
+
+# Rank-1 / rank-2 fields out of the HIT lines (rank \t score \t line \t question \t answer), so a
+# tick that reuses the last OCR result can bring the banner back without re-running the match
+function Get-TopHits {
+    param($HitLines)
+    $r = @{ Q = ''; A = ''; Score = 0; Alt = '' }
+    foreach ($ln in @($HitLines)) {
+        $p = ([string]$ln).Split("`t")
+        if ($p.Length -lt 5) { continue }
+        if ($p[0] -eq '1') {
+            $r.Q = $p[3]
+            $r.A = $p[4]
+            $sc = 0.0
+            [void][double]::TryParse($p[1], [ref]$sc)
+            $r.Score = [int][Math]::Round(100 * $sc)
+        } elseif ($p[0] -eq '2') {
+            $r.Alt = $p[4]
+        }
+    }
+    return $r
+}
+
+# Banner painting is shared by the live window and the proof screenshot
+function Draw-AnswerBanner {
+    param($g, [int]$w, [int]$h, $bg)
+    if ($null -ne $bg) { $g.Clear($bg) }
+    $g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
+    # The answer sits in the upper part of the banner, the meta line below it; both centred in their
+    # band, so a resized banner keeps looking balanced at any size
+    $pad = [int]([Math]::Max(10, $w * 0.03))
+    if ($script:ovSub.Length -gt 0) {
+        $split = [int]($h * 0.62)
+        $tf = New-Object System.Drawing.RectangleF $pad, 0, ($w - $pad * 2), $split
+        $sf = New-Object System.Drawing.RectangleF $pad, $split, ($w - $pad * 2), ($h - $split)
+        $g.DrawString($script:ovTitle, $script:ovFontTitle, $script:brushTitle, $tf, $script:sfClip)
+        $g.DrawString($script:ovSub, $script:ovFontSubCur, $script:brushSub, $sf, $script:sfClip)
+    } else {
+        $tf = New-Object System.Drawing.RectangleF $pad, 0, ($w - $pad * 2), $h
+        $g.DrawString($script:ovTitle, $script:ovFontTitle, $script:brushTitle, $tf, $script:sfClip)
+    }
+}
+
+$script:form = $null
+if ($Watch -gt 0 -and -not $NoOverlay) {
+    $f = New-Object System.Windows.Forms.Form
+    $f.FormBorderStyle = 'None'
+    $f.StartPosition = 'Manual'
+    $f.ShowInTaskbar = $false
+    $f.TopMost = $true
+    $f.Opacity = $script:ovAlpha
+    $f.BackColor = $script:ovBg
+    $f.Text = 'GadgetOcrAnswer'
+    # DoubleBuffered is protected on Control - reach it through reflection to avoid flicker on repaint
+    try {
+        $f.GetType().GetProperty('DoubleBuffered', [System.Reflection.BindingFlags]'Instance,NonPublic').SetValue($f, $true, $null)
+    } catch { }
+    $f.Add_Paint({
+            param($sender, $e)
+            Draw-AnswerBanner $e.Graphics $sender.ClientRectangle.Width $sender.ClientRectangle.Height $null
+        })
+    # Create the handle first so the no-activate / click-through styles are in place before the
+    # first paint: the banner must never steal focus from the client that is being captured
+    $null = $f.Handle
+    $ex = [GadgetWin]::GetWindowLong($f.Handle, [GadgetWin]::GWL_EXSTYLE)
+    $ex = $ex -bor [GadgetWin]::WS_EX_NOACTIVATE -bor [GadgetWin]::WS_EX_TRANSPARENT -bor [GadgetWin]::WS_EX_TOOLWINDOW
+    [void][GadgetWin]::SetWindowLong($f.Handle, [GadgetWin]::GWL_EXSTYLE, $ex)
+    $script:form = $f
+
+    # Drag grip: a 22px square in the banner's top-left corner. It is the only part that takes the
+    # mouse (no TRANSPARENT); the banner itself stays click-through so the game still gets every click.
+    $h = New-Object System.Windows.Forms.Form
+    $h.FormBorderStyle = 'None'
+    $h.StartPosition = 'Manual'
+    $h.ShowInTaskbar = $false
+    $h.TopMost = $true
+    $h.Opacity = 0.9
+    $h.BackColor = [System.Drawing.Color]::FromArgb(28, 30, 32)
+    $h.Text = 'GadgetOcrGrip'
+    $h.Add_Paint({
+            param($sender, $e)
+            $gg = $e.Graphics
+            $gw = $sender.ClientRectangle.Width
+            $gh = $sender.ClientRectangle.Height
+            $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(225, 255, 255, 255)), 2
+            $x1 = [int]($gw / 2) - 5
+            $x2 = [int]($gw / 2) + 5
+            $yc = [int]($gh / 2)
+            $gg.DrawLine($pen, $x1, ($yc - 4), $x2, ($yc - 4))
+            $gg.DrawLine($pen, $x1, $yc, $x2, $yc)
+            $gg.DrawLine($pen, $x1, ($yc + 4), $x2, ($yc + 4))
+            $pen.Dispose()
+        })
+    $null = $h.Handle
+    $hx = [GadgetWin]::GetWindowLong($h.Handle, [GadgetWin]::GWL_EXSTYLE)
+    $hx = $hx -bor [GadgetWin]::WS_EX_NOACTIVATE -bor [GadgetWin]::WS_EX_TOOLWINDOW
+    [void][GadgetWin]::SetWindowLong($h.Handle, [GadgetWin]::GWL_EXSTYLE, $hx)
+    # The grip still receives mouse messages (it is not click-through, only no-activate), so the drag
+    # rides on real window events: a press that lands while OCR is busy waits in the queue instead
+    # of being missed by a poll.
+    $h.Add_MouseDown({
+            param($sender, $e)
+            if ($e.Button -ne [System.Windows.Forms.MouseButtons]::Left) { return }
+            $script:ovDrag = $true
+            $script:ovDragOffX = $e.X
+            $script:ovDragOffY = $e.Y
+            $script:ovDragStartX = $script:ovX
+            $script:ovDragStartY = $script:ovY
+        })
+    $h.Add_MouseMove({
+            param($sender, $e)
+            if (-not $script:ovDrag) { return }
+            $sp = $sender.PointToScreen($e.Location)
+            Move-AnswerOverlay ($sp.X - $script:ovDragOffX) ($sp.Y - $script:ovDragOffY)
+        })
+    $h.Add_MouseUp({
+            param($sender, $e)
+            if ($e.Button -ne [System.Windows.Forms.MouseButtons]::Left) { return }
+            End-OverlayDrag
+        })
+    $script:ovGrip = $h
+
+    # Resize grip: the same recipe in the bottom-right corner, so the banner can be pulled bigger or
+    # smaller; the text inside is re-scaled to the new size on every move.
+    $h2 = New-Object System.Windows.Forms.Form
+    $h2.FormBorderStyle = 'None'
+    $h2.StartPosition = 'Manual'
+    $h2.ShowInTaskbar = $false
+    $h2.TopMost = $true
+    $h2.Opacity = 0.9
+    $h2.BackColor = [System.Drawing.Color]::FromArgb(28, 30, 32)
+    $h2.Text = 'GadgetOcrResize'
+    $h2.Add_Paint({
+            param($sender, $e)
+            $gg = $e.Graphics
+            $gw = $sender.ClientRectangle.Width
+            $gh = $sender.ClientRectangle.Height
+            $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(225, 255, 255, 255)), 2
+            $gg.DrawLine($pen, ($gw - 5), ($gh - 13), ($gw - 13), ($gh - 5))
+            $gg.DrawLine($pen, ($gw - 5), ($gh - 7), ($gw - 7), ($gh - 5))
+            $pen.Dispose()
+        })
+    $null = $h2.Handle
+    $rx = [GadgetWin]::GetWindowLong($h2.Handle, [GadgetWin]::GWL_EXSTYLE)
+    $rx = $rx -bor [GadgetWin]::WS_EX_NOACTIVATE -bor [GadgetWin]::WS_EX_TOOLWINDOW
+    [void][GadgetWin]::SetWindowLong($h2.Handle, [GadgetWin]::GWL_EXSTYLE, $rx)
+    $h2.Add_MouseDown({
+            param($sender, $e)
+            if ($e.Button -ne [System.Windows.Forms.MouseButtons]::Left) { return }
+            $sp = $sender.PointToScreen($e.Location)
+            $script:ovRzDown = $script:ovRzDown + 1
+            $script:ovResize = $true
+            $script:ovRzStartW = $script:ovW
+            $script:ovRzStartH = $script:ovH
+            $script:ovRzPrevFixW = $script:ovFixW
+            $script:ovRzPrevFixH = $script:ovFixH
+            $script:ovRzCursorX = $sp.X
+            $script:ovRzCursorY = $sp.Y
+        })
+    $h2.Add_MouseMove({
+            param($sender, $e)
+            if (-not $script:ovResize) { return }
+            $sp = $sender.PointToScreen($e.Location)
+            Resize-AnswerOverlay ($script:ovRzStartW + ($sp.X - $script:ovRzCursorX)) ($script:ovRzStartH + ($sp.Y - $script:ovRzCursorY))
+        })
+    $h2.Add_MouseUp({
+            param($sender, $e)
+            if ($e.Button -ne [System.Windows.Forms.MouseButtons]::Left) { return }
+            End-OverlayResize
+        })
+    $script:ovRzGrip = $h2
+}
+
+function Show-AnswerOverlay {
+    param([string]$Title, [string]$Sub, [int]$Score,
+        [int]$Wx, [int]$Wy, [int]$Ww, [int]$Wh, [int]$Cx, [int]$Cy, [int]$Cw, [int]$Ch)
+    if ($null -eq $script:form) { return }
+    if ($Title.Length -eq 0) { Hide-AnswerOverlay; return }
+
+    # Colour is the confidence at a glance: solid match / unsure / probably miss / still waiting.
+    # A background picked in the toolbox replaces that with one flat colour, dimmed while waiting.
+    $bg = $script:ovBgLow
+    if ($Score -lt 0) { $bg = $script:ovBgWait }
+    elseif ($Score -ge 85) { $bg = $script:ovBg } elseif ($Score -ge 60) { $bg = $script:ovBgMid }
+    if ($null -ne $script:ovBgPick) {
+        $bg = $script:ovBgPick
+        if ($Score -lt 0) {
+            $bg = [System.Drawing.Color]::FromArgb([int]($bg.R * 0.62), [int]($bg.G * 0.62), [int]($bg.B * 0.62))
+        }
+    }
+
+    # A size the user pulled out with the corner grip wins; without one the banner fits the answer
+    # (a narrow client must still fit, so the auto width is capped by the client).
+    $maxW = 760
+    if ($Ww -gt 0) { $maxW = [Math]::Min(900, [Math]::Max(340, $Ww - 24)) }
+    $maxH = 400
+    if ($Wh -gt 0) { $maxH = [Math]::Min(400, [Math]::Max(120, $Wh - 24)) }
+    if ($null -ne $script:ovFixW -and $null -ne $script:ovFixH) {
+        $ow = [Math]::Min($maxW, [Math]::Max(200, [int]$script:ovFixW))
+        $oh = [Math]::Min($maxH, [Math]::Max(52, [int]$script:ovFixH))
+    } else {
+        $need = Measure-TextWidth $Title $script:ovFontBig
+        $needSub = Measure-TextWidth $Sub $script:ovFontSub
+        # +40 on the secondary line: measure vs. draw can differ a few pixels, and an answer that fits
+        # must not show up as '...' just because of that
+        $ow = [Math]::Max($need + 28, [Math]::Min($needSub + 40, 640))
+        $ow = [Math]::Max($ow, 280)
+        if ($ow -gt $maxW) { $ow = $maxW }
+        $oh = 84
+    }
+
+    $script:ovWx = $Wx; $script:ovWy = $Wy; $script:ovWw = $Ww; $script:ovWh = $Wh
+    $script:ovCx = $Cx; $script:ovCy = $Cy; $script:ovCw = $Cw; $script:ovCh = $Ch
+    if ($null -ne $script:ovDx -and $Ww -gt 0) {
+        # Where the user dragged it to: keep that offset inside the client so it follows the window
+        $ox = $Wx + $script:ovDx
+        $oy = $Wy + $script:ovDy
+        $ox = [Math]::Max($Wx, [Math]::Min($ox, $Wx + $Ww - $ow))
+        $oy = [Math]::Max($Wy, [Math]::Min($oy, $Wy + $Wh - $oh))
+    } else {
+        $pos = Get-DefaultOverlayPos $Wx $Wy $Ww $Wh $ow $oh $Cx $Cy $Cw $Ch
+        $ox = $pos.X
+        $oy = $pos.Y
+    }
+
+    $sig = $Title + '|' + $Sub + '|' + $Score + '|' + $ox + ',' + $oy + ',' + $ow + 'x' + $oh + '|' + $bg.ToArgb() + '|' + $script:ovAlpha
+    if ($sig -eq $script:ovSig -and $script:ovShown) { return }
+    $script:ovSig = $sig
+    $script:ovTitle = $Title
+    $script:ovSub = $Sub
+    $script:ovScoreCur = $Score
+    Set-OverlayFonts $ow $oh $Title
+    try { $script:form.Opacity = $script:ovAlpha } catch { }
+    if ($script:form.BackColor.ToArgb() -ne $bg.ToArgb()) { $script:form.BackColor = $bg }
+    [void][GadgetWin]::SetWindowPos($script:form.Handle, [GadgetWin]::HWND_TOPMOST, $ox, $oy, $ow, $oh,
+        ([GadgetWin]::SWP_NOACTIVATE -bor [GadgetWin]::SWP_SHOWWINDOW))
+    $script:ovShown = $true
+    $script:ovW = $ow
+    $script:ovH = $oh
+    $script:ovX = $ox
+    $script:ovY = $oy
+    $script:ovGeo = $ox.ToString() + ',' + $oy + ',' + $ow + ',' + $oh
+    Sync-OverlayGrip
+    $script:form.Invalidate()
+}
+
+function Hide-AnswerOverlay {
+    if ($null -eq $script:form) { return }
+    if (-not $script:ovShown) { return }
+    [void][GadgetWin]::SetWindowPos($script:form.Handle, [GadgetWin]::HWND_TOPMOST, 0, 0, 0, 0,
+        ([GadgetWin]::SWP_NOACTIVATE -bor [GadgetWin]::SWP_NOMOVE -bor [GadgetWin]::SWP_NOSIZE -bor 0x0080))
+    if ($null -ne $script:ovGrip) {
+        [void][GadgetWin]::SetWindowPos($script:ovGrip.Handle, [GadgetWin]::HWND_TOPMOST, 0, 0, 0, 0,
+            ([GadgetWin]::SWP_NOACTIVATE -bor [GadgetWin]::SWP_NOMOVE -bor [GadgetWin]::SWP_NOSIZE -bor 0x0080))
+    }
+    if ($null -ne $script:ovRzGrip) {
+        [void][GadgetWin]::SetWindowPos($script:ovRzGrip.Handle, [GadgetWin]::HWND_TOPMOST, 0, 0, 0, 0,
+            ([GadgetWin]::SWP_NOACTIVATE -bor [GadgetWin]::SWP_NOMOVE -bor [GadgetWin]::SWP_NOSIZE -bor 0x0080))
+    }
+    $script:ovShown = $false
+    $script:ovGeo = ''
+}
+
+# Keep the grips glued to the banner's corners (move: top-left, resize: bottom-right)
+function Sync-OverlayGrip {
+    if ($null -eq $script:ovGrip) { return }
+    if (-not $script:ovShown) { return }
+    $gx = $script:ovX + 4
+    $gy = $script:ovY + 4
+    [void][GadgetWin]::SetWindowPos($script:ovGrip.Handle, [GadgetWin]::HWND_TOPMOST, $gx, $gy, $script:ovGripW, $script:ovGripH,
+        ([GadgetWin]::SWP_NOACTIVATE -bor [GadgetWin]::SWP_SHOWWINDOW))
+    $script:ovGripX = $gx
+    $script:ovGripY = $gy
+    if ($null -ne $script:ovRzGrip) {
+        $rx = $script:ovX + $script:ovW - $script:ovRzGripW - 4
+        $ry = $script:ovY + $script:ovH - $script:ovRzGripH - 4
+        [void][GadgetWin]::SetWindowPos($script:ovRzGrip.Handle, [GadgetWin]::HWND_TOPMOST, $rx, $ry, $script:ovRzGripW, $script:ovRzGripH,
+            ([GadgetWin]::SWP_NOACTIVATE -bor [GadgetWin]::SWP_SHOWWINDOW))
+        $script:ovRzGripX = $rx
+        $script:ovRzGripY = $ry
+    }
+}
+
+# Move the banner (and its grip) to a screen position, kept inside the client
+function Move-AnswerOverlay {
+    param([int]$X, [int]$Y)
+    if ($null -eq $script:form -or -not $script:ovShown) { return }
+    $ox = $X
+    $oy = $Y
+    if ($script:ovWw -gt 0) {
+        $ox = [Math]::Max($script:ovWx, [Math]::Min($ox, $script:ovWx + $script:ovWw - $script:ovW))
+        $oy = [Math]::Max($script:ovWy, [Math]::Min($oy, $script:ovWy + $script:ovWh - $script:ovH))
+    }
+    $script:ovX = $ox
+    $script:ovY = $oy
+    [void][GadgetWin]::SetWindowPos($script:form.Handle, [GadgetWin]::HWND_TOPMOST, $ox, $oy, 0, 0,
+        ([GadgetWin]::SWP_NOACTIVATE -bor [GadgetWin]::SWP_NOSIZE -bor [GadgetWin]::SWP_SHOWWINDOW))
+    $script:ovGeo = $ox.ToString() + ',' + $oy + ',' + $script:ovW + ',' + $script:ovH
+    Sync-OverlayGrip
+}
+
+# Apply a pixel size to the banner: window, text scale and both grips follow. Kept inside the client
+# as far as possible so the answer never ends up half off-screen
+function Apply-OverlaySize {
+    param([int]$W, [int]$H)
+    if ($null -eq $script:form -or -not $script:ovShown) { return }
+    $maxW = 900
+    $maxH = 400
+    if ($script:ovWw -gt 0) {
+        $maxW = [Math]::Min(900, [Math]::Max(340, $script:ovWw - 24))
+        $maxH = [Math]::Min(400, [Math]::Max(120, $script:ovWh - 24))
+        $room = $script:ovWx + $script:ovWw - $script:ovX
+        if ($room -gt 200 -and $room -lt $maxW) { $maxW = $room }
+        $room = $script:ovWy + $script:ovWh - $script:ovY
+        if ($room -gt 52 -and $room -lt $maxH) { $maxH = $room }
+    }
+    $nw = [Math]::Min($maxW, [Math]::Max(200, $W))
+    $nh = [Math]::Min($maxH, [Math]::Max(52, $H))
+    $script:ovW = $nw
+    $script:ovH = $nh
+    Set-OverlayFonts $nw $nh $script:ovTitle
+    [void][GadgetWin]::SetWindowPos($script:form.Handle, [GadgetWin]::HWND_TOPMOST, $script:ovX, $script:ovY, $nw, $nh,
+        ([GadgetWin]::SWP_NOACTIVATE -bor [GadgetWin]::SWP_SHOWWINDOW))
+    $script:ovGeo = $script:ovX.ToString() + ',' + $script:ovY + ',' + $nw + ',' + $nh
+    Sync-OverlayGrip
+    $script:form.Invalidate()
+}
+
+# Pulled out with the corner grip: apply now and remember, so every later answer keeps the size
+function Resize-AnswerOverlay {
+    param([int]$W, [int]$H)
+    if ($null -eq $script:form -or -not $script:ovShown) { return }
+    Apply-OverlaySize $W $H
+    $script:ovFixW = $script:ovW
+    $script:ovFixH = $script:ovH
+}
+
+# Remember what the user set up: the spot as an offset inside the client (so the banner keeps
+# following the window) plus the size pulled out with the corner grip. Keys the toolbox owns
+# (a / bg) are copied through untouched, and a file with nothing in it goes away.
+function Write-OverlayCfg {
+    $keep = New-Object System.Collections.Generic.List[string]
+    try {
+        if (Test-Path -LiteralPath $script:ovCfg) {
+            foreach ($cl in [System.IO.File]::ReadAllLines($script:ovCfg)) {
+                $pp = $cl.Split('=')
+                if ($pp.Length -ne 2) { continue }
+                $k = $pp[0].Trim().ToLowerInvariant()
+                if ($k -eq 'dx' -or $k -eq 'dy' -or $k -eq 'w' -or $k -eq 'h') { continue }
+                if ($cl.Trim().Length -gt 0) { $keep.Add($cl.Trim()) }
+            }
+        }
+    } catch { }
+    $lines = New-Object System.Collections.Generic.List[string]
+    if ($null -ne $script:ovDx -and $null -ne $script:ovDy) {
+        $lines.Add('dx=' + $script:ovDx)
+        $lines.Add('dy=' + $script:ovDy)
+    }
+    if ($null -ne $script:ovFixW -and $null -ne $script:ovFixH) {
+        $lines.Add('w=' + $script:ovFixW)
+        $lines.Add('h=' + $script:ovFixH)
+    }
+    foreach ($cl in $keep) { $lines.Add($cl) }
+    try {
+        if ($lines.Count -eq 0) {
+            if (Test-Path -LiteralPath $script:ovCfg) { Remove-Item -LiteralPath $script:ovCfg -Force }
+            $script:ovLookTicks = 0
+            return
+        }
+        $dir = Split-Path -Parent $script:ovCfg
+        if (-not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir -Force) }
+        $enc = New-Object System.Text.UTF8Encoding $false
+        $body = [string]::Join("`r`n", $lines.ToArray()) + "`r`n"
+        [System.IO.File]::WriteAllText($script:ovCfg, $body, $enc)
+        # Our own write must not pass for a look change on the next tick
+        try { $script:ovLookTicks = [System.IO.File]::GetLastWriteTimeUtc($script:ovCfg).Ticks } catch { }
+    } catch { }
+}
+
+function Save-OverlayPos {
+    if ($script:ovWw -gt 0) {
+        $script:ovDx = $script:ovX - $script:ovWx
+        $script:ovDy = $script:ovY - $script:ovWy
+    }
+    Write-OverlayCfg
+}
+
+# Double-tap on the move grip: back to the default spot (a size the user chose is kept)
+function Reset-OverlayPos {
+    $script:ovDx = $null
+    $script:ovDy = $null
+    $script:ovClickTicks = 0
+    if ($null -ne $script:form -and $script:ovShown) {
+        $pos = Get-DefaultOverlayPos $script:ovWx $script:ovWy $script:ovWw $script:ovWh $script:ovW $script:ovH $script:ovCx $script:ovCy $script:ovCw $script:ovCh
+        Move-AnswerOverlay $pos.X $pos.Y
+    }
+    Write-OverlayCfg
+}
+
+# Repaint with the strings already on screen (used when only the size changes, outside a tick)
+function Refresh-AnswerOverlay {
+    if ($null -eq $script:form -or -not $script:ovShown) { return }
+    Show-AnswerOverlay $script:ovTitle $script:ovSub $script:ovScoreCur $script:ovWx $script:ovWy $script:ovWw $script:ovWh $script:ovCx $script:ovCy $script:ovCw $script:ovCh
+}
+
+# Opacity / background are picked in the toolbox, which writes them into the same cfg file. A
+# timestamp check per tick is all it costs while the file is untouched; a change is applied on the
+# spot, so the banner does not have to be restarted to look different.
+function Sync-OverlayLook {
+    if ($null -eq $script:form) { return }
+    $t = 0
+    try {
+        if (Test-Path -LiteralPath $script:ovCfg) { $t = [System.IO.File]::GetLastWriteTimeUtc($script:ovCfg).Ticks }
+    } catch { return }
+    if ($t -eq $script:ovLookTicks) { return }
+    $script:ovLookTicks = $t
+    # A file without the keys (or gone) means "back to the defaults"
+    $na = 0.92
+    $nb = $null
+    try {
+        if ($t -ne 0) {
+            foreach ($cl in [System.IO.File]::ReadAllLines($script:ovCfg)) {
+                $pp = $cl.Split('=')
+                if ($pp.Length -ne 2) { continue }
+                $k = $pp[0].Trim().ToLowerInvariant()
+                if ($k -eq 'a') { $v = ConvertTo-OverlayAlpha $pp[1]; if ($null -ne $v) { $na = $v } }
+                if ($k -eq 'bg') { $v = ConvertTo-OverlayColor $pp[1]; if ($null -ne $v) { $nb = $v } }
+            }
+        }
+    } catch { return }
+    $same = ($na -eq $script:ovAlpha)
+    if ($same) {
+        if ($null -eq $nb -and $null -eq $script:ovBgPick) { return }
+        if ($null -ne $nb -and $null -ne $script:ovBgPick -and $nb.ToArgb() -eq $script:ovBgPick.ToArgb()) { return }
+    }
+    $script:ovAlpha = $na
+    $script:ovBgPick = $nb
+    try { $script:form.Opacity = $script:ovAlpha } catch { }
+    Refresh-AnswerOverlay
+}
+
+# Double-tap on the corner grip: back to the size that fits the answer (the spot is kept)
+function Reset-OverlaySize {
+    $script:ovRzClickTicks = 0
+    $script:ovFixW = $null
+    $script:ovFixH = $null
+    Refresh-AnswerOverlay
+    Write-OverlayCfg
+}
+
+# Ends a resize: a real pull is remembered, a tap is paired with the previous one to go back to auto
+function End-OverlayResize {
+    if (-not $script:ovResize) { return }
+    $script:ovResize = $false
+    $moved = [Math]::Abs($script:ovW - $script:ovRzStartW) + [Math]::Abs($script:ovH - $script:ovRzStartH)
+    if ($moved -ge 4) {
+        $script:ovRzClickTicks = 0
+        Save-OverlayPos
+    } else {
+        $script:ovFixW = $script:ovRzPrevFixW
+        $script:ovFixH = $script:ovRzPrevFixH
+        Apply-OverlaySize $script:ovRzStartW $script:ovRzStartH
+        $now = [Environment]::TickCount
+        if ($script:ovRzClickTicks -gt 0 -and (($now - $script:ovRzClickTicks) -lt 500)) {
+            Reset-OverlaySize
+        } else {
+            $script:ovRzClickTicks = $now
+        }
+    }
+}
+
+# Ends a drag: a real move is remembered, a tap is paired with the previous one to reset the spot
+function End-OverlayDrag {
+    if (-not $script:ovDrag) { return }
+    $script:ovDrag = $false
+    $moved = [Math]::Abs($script:ovX - $script:ovDragStartX) + [Math]::Abs($script:ovY - $script:ovDragStartY)
+    if ($moved -ge 4) {
+        $script:ovClickTicks = 0
+        Save-OverlayPos
+    } else {
+        Move-AnswerOverlay $script:ovDragStartX $script:ovDragStartY
+        $now = [Environment]::TickCount
+        if ($script:ovClickTicks -gt 0 -and (($now - $script:ovClickTicks) -lt 500)) {
+            Reset-OverlayPos
+        } else {
+            $script:ovClickTicks = $now
+        }
+    }
+}
+
+# Message pump. Dragging and resizing are event driven on the grips; the only polling left is a
+# watchdog for a drag whose mouse-up never arrived (the window was hidden mid-drag), which would
+# otherwise stay stuck.
+function Pump-AnswerOverlay {
+    if ($null -eq $script:form) { return }
+    try { [System.Windows.Forms.Application]::DoEvents() } catch { }
+    if (-not $script:ovDrag -and -not $script:ovResize) { return }
+    if ((([GadgetWin]::GetAsyncKeyState(0x01)) -band 0x8000) -ne 0) { return }
+    if ($script:ovDrag) { End-OverlayDrag }
+    if ($script:ovResize) { End-OverlayResize }
+}
+
+# Proof screenshot of the banner itself: a layered window copied off the screen depends on DWM
+# timing and comes back blank when it loses, so render the same paint routine into a bitmap.
+function Save-AnswerShot {
+    param([string]$Path)
+    if ($null -eq $script:form) { return }
+    if (-not $script:ovShown) { return }
+    try {
+        $w = $script:ovW; $h = $script:ovH
+        if ($w -lt 8 -or $h -lt 8) { return }
+        $b = New-Object System.Drawing.Bitmap $w, $h
+        $g = [System.Drawing.Graphics]::FromImage($b)
+        Draw-AnswerBanner $g $w $h $script:form.BackColor
+        $g.Dispose()
+        $b.Save($Path, [System.Drawing.Imaging.ImageFormat]::Png)
+        $b.Dispose()
+    } catch { }
+}
+
 do {
     $runNo++
     [void]$meta.Clear()
@@ -520,6 +1284,9 @@ do {
         $bmp.Dispose()
         foreach ($l in $lastLines) { $linesOut.Add($l) }
         foreach ($h in $lastHits) { $hitOut.Add($h) }
+        # Same frame as the last OCR pass: bring the banner back from the cached hits
+        $top = Get-TopHits $lastHits
+        $hitQ = $top.Q; $hitA = $top.A; $ovScore = $top.Score; $ovAlt = $top.Alt
     } else {
 
     if ($Scale -gt 1.0) {
@@ -592,6 +1359,9 @@ do {
             $rank++
         }
         $lastHits = $hitOut.ToArray()
+        $top = Get-TopHits $lastHits
+        $ovScore = $top.Score
+        $ovAlt = $top.Alt
     }
 
     # Signature of what the answer panel would show; only a real change repaints the realtime UI
@@ -630,6 +1400,30 @@ do {
         }
     }
 
+    # Answer banner: it stays up the whole time recognition runs; a tick with a real hit shows the
+    # answer, a tick without one shows what it is doing instead of blinking away. Only states where
+    # nothing is being read (window gone, client minimized, player reading the toolbox) hide it.
+    # The look is read from the cfg first, so a change made in the toolbox shows up on this tick.
+    Sync-OverlayLook
+    if ($status -eq 'ok') {
+        if ($hitA.Length -gt 0) {
+            $ovTitle = $lblAnswer + $colonChar + $hitA
+            $ovParts = New-Object System.Collections.Generic.List[string]
+            if ($ovScore -gt 0) { $ovParts.Add($lblScore + ' ' + $ovScore + '%') }
+            if ($ovAlt.Length -gt 0) { $ovParts.Add($lblAlt + $colonChar + $ovAlt) }
+            if ($hitQ.Length -gt 0) { $ovParts.Add($lblQuestion + $colonChar + $hitQ) }
+            $ovSub = [string]::Join(' ' + $dotChar + ' ', $ovParts.ToArray())
+            Show-AnswerOverlay $ovTitle $ovSub $ovScore $wx $wy $ww $wh $cx $cy $cw $ch
+        } elseif ($linesOut.Count -gt 0) {
+            # Something was read, but no bank entry matched it
+            Show-AnswerOverlay $lblNoMatch $lblTikuHint -1 $wx $wy $ww $wh $cx $cy $cw $ch
+        } else {
+            Show-AnswerOverlay ($lblWait + '...') $lblScanHint -1 $wx $wy $ww $wh $cx $cy $cw $ch
+        }
+    } else {
+        Hide-AnswerOverlay
+    }
+
     $swAll.Stop()
     $meta.Insert(0, "status`t" + $status)
     $meta.Insert(1, "title`t" + $title)
@@ -645,10 +1439,63 @@ do {
     $meta.Add("run`t" + $runNo)
     $meta.Add("changed`t" + $changed)
     $meta.Add("skipped`t" + $skipped)
+    # Where the banner ended up (test/debug aid: 'off' when the overlay was not created), the
+    # answer font size it picked (the test proves the text follows a resize) and how often the
+    # corner grip took a press (proof that resize taps arrived at all)
+    $ovFontPx = 0
+    if ($script:ovShown) { $ovFontPx = [int]$script:ovFontTitle.Size }
+    $meta.Add("ovfont`t" + $ovFontPx)
+    $meta.Add("ovrz`t" + $script:ovRzDown)
+    # The look actually in use (test aid: proves a value written into the cfg was picked up)
+    $meta.Add("oval`t" + $script:ovAlpha)
+    $ovBgHex = ''
+    if ($null -ne $script:ovBgPick) {
+        $ovBgHex = $script:ovBgPick.R.ToString('X2') + $script:ovBgPick.G.ToString('X2') + $script:ovBgPick.B.ToString('X2')
+    }
+    $meta.Add("ovbg`t" + $ovBgHex)
+    if ($null -eq $script:form) {
+        $meta.Add("ov`t" + 'off')
+    } elseif ($script:ovShown) {
+        $meta.Add("ov`t" + 'shown ' + $script:ovGeo)
+    } else {
+        $meta.Add("ov`t" + 'hidden')
+    }
 
     Write-Result
 
+    if ($null -ne $script:form) {
+        # Pump messages and let the grip start a drag (repaints happen inside)
+        Pump-AnswerOverlay
+        if ($OverlayShot.Length -gt 0) { Save-AnswerShot $OverlayShot }
+    }
+
     if ($Watch -le 0) { break }
     if ($StopFile.Length -gt 0 -and (Test-Path -LiteralPath $StopFile)) { break }
-    Start-Sleep -Milliseconds $Watch
+    if ($null -ne $script:form) {
+        # Slice the wait so a press on the grip is noticed within a frame; a drag then blocks inside
+        # Pump-AnswerOverlay until the button is released (OCR pauses while the user holds the mouse)
+        $swWait = [System.Diagnostics.Stopwatch]::StartNew()
+        $slice = 0
+        while ($swWait.ElapsedMilliseconds -lt $Watch) {
+            Start-Sleep -Milliseconds 15
+            Pump-AnswerOverlay
+            $slice++
+            if ((($slice % 8) -eq 0) -and $StopFile.Length -gt 0 -and (Test-Path -LiteralPath $StopFile)) { break }
+        }
+    } else {
+        Start-Sleep -Milliseconds $Watch
+    }
 } while ($true)
+
+if ($null -ne $script:form) {
+    try { $script:form.Close() } catch { }
+    try { $script:form.Dispose() } catch { }
+}
+if ($null -ne $script:ovGrip) {
+    try { $script:ovGrip.Close() } catch { }
+    try { $script:ovGrip.Dispose() } catch { }
+}
+if ($null -ne $script:ovRzGrip) {
+    try { $script:ovRzGrip.Close() } catch { }
+    try { $script:ovRzGrip.Dispose() } catch { }
+}

@@ -21,7 +21,10 @@
 # must never fail a release.
 #
 # The version is the newest "## <version>" heading in CHANGELOG.md, and that same file ships in
-# the package as the update notes - one place to edit, nothing to keep in sync.
+# the package as the update notes - one place to edit, nothing to keep in sync. Because "check for
+# updates" compares version numbers only, a version that was already packed and staged into
+# dist\MHToolbox is compared against the new build: if the contents changed, a warning says that
+# copies already on that version will never see it, and asks for a new version number.
 #
 # ASCII only, like the other tool scripts.
 param(
@@ -148,6 +151,46 @@ $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $relName = $TopName + '_v' + $Version
 $stage = Join-Path $dist $relName
 $zipPath = Join-Path $dist ($relName + '.zip')
+
+# Same version, different contents: the one case players never see. "Check for updates" compares
+# version numbers only (UpdVerCmp in the HTA), so repacking a version that already reached the
+# players changes nothing for the machines that are on it. Read the previous build of this
+# version (stage 0 wipes it right below) and report the difference. Nothing is blocked: packing
+# the same version again before the first upload is the normal loop, so the loud warning only
+# fires when dist\MHToolbox already carries this version - i.e. it was staged for players.
+$stagedZip = Join-Path (Join-Path $dist 'MHToolbox') ($relName + '.zip')
+$guard = 'new version, nothing to compare'
+$staleStaged = $false
+$changed = @()
+if (Test-Path -LiteralPath $stage) {
+    $prev = @{}
+    foreach ($f in @(Get-ChildItem -LiteralPath $stage -Recurse -File)) {
+        $prev[$f.FullName.Substring($stage.Length + 1)] = $f.FullName
+    }
+    $diff = New-Object System.Collections.Generic.List[string]
+    foreach ($f in $files) {
+        $rel = $f.FullName.Substring($root.Length + 1)
+        if (-not $prev.ContainsKey($rel)) { $diff.Add($rel + ' (new)'); continue }
+        $h1 = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash
+        $h2 = (Get-FileHash -LiteralPath $prev[$rel] -Algorithm SHA256).Hash
+        if ($h1 -ne $h2) { $diff.Add($rel) }
+    }
+    $seen = @{}
+    foreach ($f in $files) { $seen[$f.FullName.Substring($root.Length + 1)] = $true }
+    foreach ($rel in $prev.Keys) { if (-not $seen.ContainsKey($rel)) { $diff.Add($rel + ' (dropped)') } }
+    $changed = @($diff)
+    if ($changed.Count -eq 0) {
+        $guard = 'same version, rebuilt with no file change'
+    } elseif (Test-Path -LiteralPath $stagedZip) {
+        $staleStaged = $true
+        $guard = 'same version, ' + $changed.Count + ' file(s) changed SINCE it was staged for players'
+    } else {
+        $guard = 'same version, ' + $changed.Count + ' file(s) changed (not staged yet)'
+    }
+} elseif (Test-Path -LiteralPath $stagedZip) {
+    $guard = 'same version, staged before but the previous build folder is gone (cannot compare)'
+}
+
 $replaced = $false
 if (Test-Path -LiteralPath $stage) {
     Remove-Item -LiteralPath $stage -Recurse -Force
@@ -194,9 +237,25 @@ Write-Output ('Packed : ' + $copied + ' files (update notes = CHANGELOG.md)')
 Write-Output ('Zip    : ' + $zipPath)
 Write-Output ('Size   : ' + [math]::Round($zipInfo.Length / 1KB, 1) + ' KB')
 Write-Output ('Preview: ' + $preview)
+Write-Output ('Reuse  : ' + $guard)
 Write-Output ('Replace: ' + $(if ($replaced) { 'yes, an older build of this version was replaced' } else { 'no, this version was not in dist yet' }))
 Write-Output ('Stamp  : ' + $stamp)
 Write-Output 'Other versions in dist are untouched.'
+
+# A version that already left this machine must not be reshaped: raise the number instead. The
+# list is capped so the console stays readable when many files changed at once.
+if ($staleStaged) {
+    $show = @($changed | Select-Object -First 8)
+    $more = ''
+    if ($changed.Count -gt $show.Count) { $more = ' (+' + ($changed.Count - $show.Count) + ' more)' }
+    Write-Output ''
+    Write-Output ('[!] ' + $relName + ' is already in ' + (Join-Path $dist 'MHToolbox') + ', so it was staged for players.')
+    Write-Output ('    Different from that build: ' + ($show -join ', ') + $more)
+    Write-Output '    Toolbox copies already on this version compare version numbers only: they keep saying'
+    Write-Output '    "already the newest" and never download this build.'
+    Write-Output '    Add a new "## x.y.z" section at the top of CHANGELOG.md and pack again, unless'
+    Write-Output '    nothing ever left this machine with the old build.'
+}
 
 # ---- stage 3: publish into the cloud sync folder -------------------------------
 # sync-cloud stages this release for the Baidu Pan share folder, so packing already gets the
