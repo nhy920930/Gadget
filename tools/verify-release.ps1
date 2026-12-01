@@ -55,9 +55,11 @@ function Compare-Source($source, $packed, $label) {
 
 # Toolbox.exe at the package root is the one packaged file that is not a copy: make-release.ps1
 # compiles it at pack time with the .NET Framework csc, which stamps a fresh PE timestamp and MVID
-# into every build. Two builds of identical source therefore never hash the same, and a repo-side
-# copy is only a dev artifact (.gitignore'd) that is usually older than the last edit - a byte
-# comparison can only ever say "differs", even when the package is perfect. The question that
+# into every build. Two builds of identical source therefore never hash the same, so a byte
+# comparison can only ever say "differs", even when the package is perfect. The repository root
+# does carry a copy (stage 1c refreshes it while packing, so the repository zip - what an online
+# update downloads - can fill the shell in too), but that copy is still a build product: a clone
+# that has not packed yet holds an older build, and packing again rewrites it. The question that
 # matters is "was this exe compiled from the shell sources currently in the repo", so read the PE
 # timestamp back and hold it against the newest of shell\*.cs (all of them go into the exe), the
 # manifest csc embeds and tools\icon\app.ico (embedded with /win32icon - a fresh icon without a

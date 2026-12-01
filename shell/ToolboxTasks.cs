@@ -1130,8 +1130,15 @@ namespace MengHuanToolbox
             }
             else
             {
-                Set("msg", _gapMode == 1 ? "shell_gap_filled" : "applied");
                 Set("detail", "");
+                if (_gapMode == 1)
+                {
+                    // The gap was measured before the download. A package built from the repository
+                    // only carries the sources, so the compiled launcher (Toolbox.exe + the three
+                    // WebView2 dlls) can still be missing: look again before claiming it is filled.
+                    Set("msg", ShellGap().Count > 0 ? "shell_gap_partial" : "shell_gap_filled");
+                }
+                else { Set("msg", "applied"); }
             }
             Save();
             return 0;

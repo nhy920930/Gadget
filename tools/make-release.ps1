@@ -253,6 +253,48 @@ if (Test-Path -LiteralPath $buildShell) {
     }
 }
 
+# ---- stage 1c: mirror the fresh shell back into the repository root ----------
+# "Check for updates" downloads the repository zip (codeload .../refs/heads/master), which carries
+# only what is committed. The compiled shell is not committed by itself, and without a copy at the
+# repository root an online update can never fill the four shell files in - it would keep saying
+# "pages updated, launcher still missing". Copying the build back after stage 1b puts the same
+# binaries into the next commit, so the repository zip becomes a complete package the toolbox can
+# install on its own.
+# Only a real dist\ build touches the working tree: a test build elsewhere must not change the
+# repository. Identical files are skipped, but csc stamps a new PE timestamp on every build, so in
+# practice the four files do change and want a commit after packing.
+$repoLine = 'skipped (not building into dist)'
+if ($OutDir -eq 'dist') {
+    $repoNames = @('Toolbox.exe', 'WebView2Loader.dll', 'Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll')
+    $repoDone = 0
+    $repoSame = 0
+    $repoBusy = @()
+    foreach ($leaf in $repoNames) {
+        $srcFile = Join-Path $stage $leaf
+        $dstFile = Join-Path $root $leaf
+        if (-not (Test-Path -LiteralPath $srcFile)) { continue }
+        $h1 = (Get-FileHash -LiteralPath $srcFile -Algorithm SHA256).Hash
+        if ((Test-Path -LiteralPath $dstFile) -and $h1 -eq (Get-FileHash -LiteralPath $dstFile -Algorithm SHA256).Hash) {
+            $repoSame++
+            continue
+        }
+        try {
+            Copy-Item -LiteralPath $srcFile -Destination $dstFile -Force
+            $repoDone++
+        } catch {
+            # A toolbox running from the repository root holds its own exe; packing still succeeded.
+            $repoBusy += $leaf
+        }
+    }
+    if ($repoBusy.Count -gt 0) {
+        $repoLine = 'PARTIAL: ' + $repoDone + ' updated, ' + $repoSame + ' unchanged, could not replace ' + ($repoBusy -join ', ') + ' (close the toolbox and pack again)'
+    } elseif ($repoDone -eq 0) {
+        $repoLine = $repoSame + ' file(s) already identical, nothing to commit'
+    } else {
+        $repoLine = $repoDone + ' file(s) updated in the repository root, commit them so the online package carries the shell'
+    }
+}
+
 # ---- stage 2: zip of that folder ----------------------------------------------
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -273,6 +315,7 @@ Write-Output ('Version: ' + $Version)
 Write-Output ('Folder : ' + $stage)
 Write-Output ('Packed : ' + $copied + ' files (update notes = CHANGELOG.md)')
 Write-Output ('Shell  : ' + $shellLine)
+Write-Output ('RepoSrc: ' + $repoLine)
 Write-Output ('Zip    : ' + $zipPath)
 Write-Output ('Size   : ' + [math]::Round($zipInfo.Length / 1KB, 1) + ' KB')
 Write-Output ('Preview: ' + $preview)

@@ -746,8 +746,21 @@ try {
         $S.detail = 'Could not replace: ' + ($failed -join ' | ')
     } else {
         $S.status = 'applied'
-        if ($gapMode) { $S.msg = 'shell_gap_filled' } else { $S.msg = 'applied' }
         $S.detail = ''
+        if ($gapMode) {
+            # The gap was measured before the download. A package built from the repository only
+            # carries the sources: the compiled launcher (Toolbox.exe + the three WebView2 dlls)
+            # is not inside it, so those four may still be missing once everything else is
+            # replaced. Look again instead of answering "filled" without checking.
+            $still = @(Get-ShellGap $Root)
+            if ($still.Count -gt 0) {
+                $S.msg = 'shell_gap_partial'
+            } else {
+                $S.msg = 'shell_gap_filled'
+            }
+        } else {
+            $S.msg = 'applied'
+        }
     }
     Save-State
     exit 0

@@ -5604,6 +5604,9 @@
     ' 版本、不下载，还得在弹窗里点一下“自动更新”才真的把包拉下来。
     ' 1.7.2 起外壳在工具箱根目录（exe + 三个 dll 与 app、ui 同级），也是唯一能跑 --run 任务的位置；
     ' 老布局把它留在 app\shell\ 的，也按“缺”算，点一次“检查更新”就会把它搬到根目录。
+    ' 但“自动更新”下的是仓库里的源码包：页面（ui\*.html|css|js）跟着走，编译好的 Toolbox.exe 与
+    ' 三个 WebView2 dll 不在仓库里，那四件只能从分享页的完整压缩包拿。所以缺页面的才引导“自动更新”，
+    ' 只缺启动程序的只引导“打开下载页”，别再让人反复点一个补不齐的按钮。
     ' 文件齐了就把“打开新界面”按钮露出来：旧的 v1.3.x.exe 解包后固定拉起本经典版，
     ' 想进新界面只能靠这个按钮，或者直接双击工具箱目录里的 Toolbox.exe。
     Function UpdHasFile(strDir, strRel)
@@ -5633,7 +5636,8 @@
         If bPage Then
             UpdNewHint "新界面文件还没装上：点“检查更新”，再在弹窗里点“自动更新”补齐"
         ElseIf bShell Then
-            UpdNewHint "启动程序还没放进工具箱目录：点“检查更新”，再在弹窗里点“自动更新”搬过来"
+            ' 页面能靠在线包补，编译好的启动程序不能：只能从完整压缩包拿
+            UpdNewHint "还差启动程序（Toolbox.exe 和三个 dll）：在线包补不齐，去分享页下载完整压缩包解压覆盖"
         Else
             UpdNewHintQuiet "新界面已装好：点右边的“打开新界面”，或双击工具箱目录里的 Toolbox.exe"
         End If
@@ -5664,8 +5668,24 @@
     ' 经典版里直接把新界面拉起来：Toolbox.exe 就在工具箱根目录，起来后关掉本窗口，
     ' 免得两个界面同时开着、各写各的配置。起不来就留在经典版里，别把窗口关了。
     Sub UpdOpenShell
+        Dim strRoot, bPage
         If Not UpdShellReady() Then
-            MsgBox "工具箱目录里还没装上新界面（ui 页面和 Toolbox.exe）：先点“检查更新”，再在弹窗里点“自动更新”补齐。", vbExclamation, "打开新界面"
+            ' 分两种缺法分别说：缺页面去点“自动更新”，只缺启动程序只能去拿完整压缩包
+            strRoot = UpdRootDir()
+            On Error Resume Next
+            bPage = False
+            If Not UpdHasFile(strRoot, "ui\index.html") Then bPage = True
+            If Not UpdHasFile(strRoot, "ui\style.css") Then bPage = True
+            If Not UpdHasFile(strRoot, "ui\app.js") Then bPage = True
+            Err.Clear
+            On Error GoTo 0
+            If bPage Then
+                MsgBox "工具箱目录里还没装上新界面（ui 页面）：先点“检查更新”，再在弹窗里点“自动更新”补齐，补齐后再点这个按钮。", vbExclamation, "打开新界面"
+            Else
+                MsgBox "ui 页面已经在了，还差启动程序（Toolbox.exe 和三个 WebView2 dll）。" & vbCrLf & _
+                    "在线更新的包里只有源码，没有这几个编译好的文件，点几次“自动更新”也补不出来。" & vbCrLf & _
+                    "请到分享页下载完整压缩包，解压后覆盖到工具箱目录：" & vbCrLf & strRoot, vbExclamation, "打开新界面"
+            End If
             Exit Sub
         End If
         On Error Resume Next
@@ -5893,6 +5913,14 @@
         Err.Clear
         On Error GoTo 0
     End Sub
+    ' 这一窗里「自动更新」帮不上忙（在线包是源码树，没有编译好的 Toolbox.exe 与三个 dll）：
+    ' 只把那一颗按钮收起来，留着「打开下载页 / 稍后再说」
+    Sub UpdDlgNoAuto
+        On Error Resume Next
+        document.getElementById("btnUpdAuto").style.display = "none"
+        Err.Clear
+        On Error GoTo 0
+    End Sub
     ' 网盘上先看到新版本时用这个弹窗：链接可点（交给默认浏览器，不在 HTA 里跳走），
     ' 旁边一个“自动更新”按钮改走 GitHub 下载，下载不成就留在窗里说明只能手动下载
     Sub UpdDlgShow(strTitle, strBody)
@@ -5959,18 +5987,35 @@
         OpenPetDialog "upd", updDlgScroll, True
     End Sub
     ' 版本号已经是最新的，但新界面文件没装上（上一次更新跑的是老脚本，它不认识 ui\ 与根目录
-    ' 的启动程序；或者启动程序还留在老位置 app\shell\）：照样弹这张窗、照样用「自动更新」
-    ' 下载，只是不写“从哪版到哪版”，而是写明缺几个文件、补完重开就是新界面。
+    ' 的启动程序；或者启动程序还留在老位置 app\shell\）：照样弹这张窗，只是不写“从哪版到哪版”，
+    ' 而是写明缺几个文件、怎么补。两种缺法说的话不一样：
+    '   缺页面 —— 页面就在仓库里，「自动更新」真能补上；
+    '   只缺启动程序 —— 在线包是源码树，没有编译好的 Toolbox.exe 与三个 dll，补不出来，
+    '   这时把「自动更新」收起来，只留「打开下载页」。
     Sub UpdOfferGap(strLocal, strGap)
-        Dim objBox
+        Dim objBox, strRoot, bPage
         updOffer = strLocal
         On Error Resume Next
+        strRoot = UpdRootDir()
+        bPage = False
+        If Not UpdHasFile(strRoot, "ui\index.html") Then bPage = True
+        If Not UpdHasFile(strRoot, "ui\style.css") Then bPage = True
+        If Not UpdHasFile(strRoot, "ui\app.js") Then bPage = True
+        Err.Clear
+        On Error GoTo 0
+        On Error Resume Next
         document.getElementById("updTitle").innerText = "补齐新界面文件"
-        document.getElementById("updBody").innerHTML = "版本已经是 <b>v" & strLocal & "</b>，但新界面还缺 " & strGap & " 个文件（页面 ui\ 或工具箱目录里的启动程序）。"
+        document.getElementById("updBody").innerHTML = "版本已经是 <b>v" & strLocal & "</b>，但新界面还缺 " & strGap & " 个文件。"
         document.getElementById("updLink").innerText = updLink
-        document.getElementById("updNote").innerText = "点「自动更新」下载整包补齐，约 1~2 分钟，期间别关工具箱；补完点「打开新界面」，或双击工具箱目录里的 Toolbox.exe（旧的那个 v1.3.x.exe 只会打开本经典版）。本机数据都保留。"
+        If bPage Then
+            document.getElementById("updNote").innerText = "点「自动更新」下载整包补齐页面，约 1~2 分钟，期间别关工具箱。启动程序（Toolbox.exe 和三个 dll）不在在线包里，补完页面后还得从「打开下载页」的完整压缩包拿。本机数据都保留。"
+        Else
+            document.getElementById("updNote").innerText = "缺的是启动程序（Toolbox.exe 和三个 WebView2 dll）。在线更新的包里只有源码，没有这几个编译好的文件，补不出来：点「打开下载页」下载完整压缩包，解压后覆盖到工具箱目录即可。本机数据都保留。"
+        End If
         document.getElementById("updNote").style.color = ""
         UpdDlgButtons False
+        ' 只有缺页面时“自动更新”才有用
+        If Not bPage Then UpdDlgNoAuto
         Set objBox = document.getElementById("updNotes")
         objBox.innerHTML = ""
         objBox.style.display = "none"
@@ -6161,8 +6206,9 @@
             If strRemote = "" Then
                 UpdNewHintQuiet "自动检测：没读到远程版本，稍后可点“检查更新”"
             ElseIf strRemote = strLocal Then
-                ' 版本没变、只是缺新界面文件：别写成“有新版本 vX（当前 vX）”
-                UpdNewHint "新界面文件没装全，点“检查更新”，再在弹窗里点“自动更新”补齐"
+                ' 版本没变、只是缺新界面文件：别写成“有新版本 vX（当前 vX）”，也先不指定怎么补，
+                ' 弹窗里再按缺页面 / 只缺启动程序分两条路说
+                UpdNewHint "新界面文件没装全，点“检查更新”看怎么补齐"
             Else
                 UpdNewHint "有新版本 v" & strRemote & "（当前 v" & strLocal & "），点“检查更新”"
             End If
@@ -6480,6 +6526,18 @@
         If strStatus = "applied" Then
             ' 自动更新成功后先关弹窗，把位置让给“更新完成”那个弹窗
             If updMode = "auto" Then UpdDlgClose
+            ' 页面换上了、启动程序却没跟上：自动更新的包是仓库源码树，里面没有编译好的
+            ' Toolbox.exe 与三个 dll，再点几次「自动更新」也拿不到。老实说清只有完整压缩包里有，
+            ' 并把这张窗里的「自动更新」收起来，别让人继续空点。
+            If strMsg = "shell_gap_partial" Then
+                UpdDlgShow "页面更新了，还差启动程序", "共替换 " & lngFiles & " 个文件，ui 页面已经是新的了；但工具箱目录里还缺 <b>Toolbox.exe</b> 和三个 WebView2 dll。自动更新下载的是仓库源码包，只带页面、不带这几个编译好的文件，所以再点「自动更新」也补不上。点下面的「打开下载页」下载完整压缩包，解压后覆盖到工具箱目录就能用了。本机数据都保留。"
+                ' 这张窗里“自动更新”帮不上忙，只留「打开下载页 / 稍后再说」
+                UpdDlgNoAuto
+                UpdNewHint "还差启动程序（Toolbox.exe 和三个 dll）：去分享页下载完整压缩包，解压覆盖工具箱目录"
+                UpdOpenPaint
+                UpdNote "还差启动程序：完整压缩包里才有，覆盖后就能点「打开新界面」", "#b33"
+                Exit Sub
+            End If
             ' 版本没变、只是补新界面文件：不套“已更新到 vX”那张弹窗，免得让人以为又升了一版
             If strMsg = "shell_gap_filled" Then
                 ' 顺手把旁边那些旧的单文件启动器换成指向新界面的快捷方式；换成了就不必再说旧 exe 只会开经典版
