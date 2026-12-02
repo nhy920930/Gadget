@@ -254,12 +254,11 @@ if (Test-Path -LiteralPath $buildShell) {
 }
 
 # ---- stage 1c: mirror the fresh shell back into the repository root ----------
-# "Check for updates" downloads the repository zip (codeload .../refs/heads/master), which carries
+# "Check for updates" downloads release\latest.zip from the repository (stage 2b), which carries
 # only what is committed. The compiled shell is not committed by itself, and without a copy at the
 # repository root an online update can never fill the four shell files in - it would keep saying
 # "pages updated, launcher still missing". Copying the build back after stage 1b puts the same
-# binaries into the next commit, so the repository zip becomes a complete package the toolbox can
-# install on its own.
+# binaries into the next commit, so the package a player installs from is complete.
 # Only a real dist\ build touches the working tree: a test build elsewhere must not change the
 # repository.
 # The copy must not dirty the working tree on every pack: csc stamps a new PE timestamp (and MVID)
@@ -348,11 +347,94 @@ try {
 }
 
 $zipInfo = Get-Item -LiteralPath $zipPath
+
+# ---- stage 2b: the online package lives in the repository too -------------------
+# Gitee answers repository/archive/master.zip with a HTML login page to an anonymous visitor, so
+# "check for updates" cannot fetch the repository the way it did on GitHub. The package built
+# above is kept committed at release\latest.zip instead and downloaded through the raw endpoint,
+# which needs no login. Only a real dist\ build writes into the working tree, and a repack of
+# unchanged sources must not dirty it: compare the entry list and hashes with the copy already
+# there, holding the launcher to its PE build time (csc stamps a new timestamp into every build -
+# same reasoning as stage 1c).
+function Get-PackageSig($zipPath) {
+    # Every entry except the launcher, keyed by its path inside the version folder: the version
+    # number itself is not compared, so a new version with identical contents still shows up as a
+    # difference through CHANGELOG.md.
+    $lines = New-Object System.Collections.Generic.List[string]
+    $z = $null
+    try {
+        $z = [IO.Compression.ZipFile]::OpenRead($zipPath)
+        foreach ($e in $z.Entries) {
+            if ([string]::IsNullOrEmpty($e.Name)) { continue }
+            $rel = $e.FullName.Replace('/', '\')
+            $i = $rel.IndexOf('\')
+            if ($i -ge 0) { $rel = $rel.Substring($i + 1) }
+            if ($rel -eq 'Toolbox.exe') { continue }
+            $s = $e.Open()
+            try {
+                $sha = [Security.Cryptography.SHA256]::Create()
+                try { $h = ([BitConverter]::ToString($sha.ComputeHash($s))).Replace('-', '') }
+                finally { $sha.Dispose() }
+            } finally { $s.Dispose() }
+            $lines.Add($rel + '=' + $h)
+        }
+    } catch { return '' } finally { if ($z -ne $null) { $z.Dispose() } }
+    $arr = $lines.ToArray()
+    [Array]::Sort($arr, [StringComparer]::Ordinal)
+    return ($arr -join "`n")
+}
+function Get-ZipPeStamp($zipPath) {
+    $z = $null
+    try {
+        $z = [IO.Compression.ZipFile]::OpenRead($zipPath)
+        foreach ($e in $z.Entries) {
+            if ($e.Name -ne 'Toolbox.exe') { continue }
+            $ms = New-Object IO.MemoryStream
+            $s = $e.Open()
+            try { $s.CopyTo($ms) } finally { $s.Dispose() }
+            $b = $ms.ToArray()
+            $ms.Dispose()
+            if ($b.Length -lt 0x40) { return $null }
+            $pe = [BitConverter]::ToInt32($b, 0x3C)
+            if ($pe -le 0 -or $pe -gt ($b.Length - 16)) { return $null }
+            if ([BitConverter]::ToUInt32($b, $pe) -ne 0x00004550) { return $null }
+            $sec = [BitConverter]::ToUInt32($b, $pe + 8)
+            if ($sec -eq 0) { return $null }
+            return ([datetime]'1970-01-01Z').ToLocalTime().AddSeconds([double]$sec)
+        }
+    } catch { return $null } finally { if ($z -ne $null) { $z.Dispose() } }
+    return $null
+}
+$pkgLine = 'skipped (not building into dist)'
+if ($OutDir -eq 'dist') {
+    $repoPkg = Join-Path (Join-Path $root 'release') 'latest.zip'
+    $same = $false
+    if (Test-Path -LiteralPath $repoPkg) {
+        $want = Get-PackageSig $zipPath
+        if ($want -ne '' -and $want -eq (Get-PackageSig $repoPkg)) {
+            $built = Get-ZipPeStamp $repoPkg
+            $same = ($built -ne $null -and ($shellNewest -eq $null -or $built -ge $shellNewest.AddSeconds(-2)))
+        }
+    }
+    if ($same) {
+        $pkgLine = 'already current (same package as this build), nothing to commit'
+    } else {
+        try {
+            $pkgDir = Split-Path -Parent $repoPkg
+            if (-not (Test-Path -LiteralPath $pkgDir)) { New-Item -ItemType Directory -Path $pkgDir | Out-Null }
+            Copy-Item -LiteralPath $zipPath -Destination $repoPkg -Force
+            $pkgLine = 'release\latest.zip updated, commit it so "check for updates" can download this version'
+        } catch {
+            $pkgLine = 'could not write release\latest.zip (' + $_.Exception.Message + ')'
+        }
+    }
+}
 Write-Output ('Version: ' + $Version)
 Write-Output ('Folder : ' + $stage)
 Write-Output ('Packed : ' + $copied + ' files (update notes = CHANGELOG.md)')
 Write-Output ('Shell  : ' + $shellLine)
 Write-Output ('RepoSrc: ' + $repoLine)
+Write-Output ('RepoPkg: ' + $pkgLine)
 Write-Output ('Zip    : ' + $zipPath)
 Write-Output ('Size   : ' + [math]::Round($zipInfo.Length / 1KB, 1) + ' KB')
 Write-Output ('Preview: ' + $preview)

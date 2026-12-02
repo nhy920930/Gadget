@@ -385,8 +385,12 @@ namespace MengHuanToolbox
     // file keeps the exact protocol the HTA and ui\app.js already poll.
     internal sealed class Updater
     {
-        private const string DefaultVersionUrl = "https://raw.githubusercontent.com/nhy920930/Gadget/master/CHANGELOG.md";
-        private const string DefaultPackageUrl = "https://codeload.github.com/nhy920930/Gadget/zip/refs/heads/master";
+        // The repository is a mirror of the project on Gitee. Both files are read through the raw
+        // endpoint: the archive endpoints (repository/archive/master.zip) answer a HTML login page
+        // to an anonymous client, so the release package is kept committed at release\latest.zip
+        // instead (make-release.ps1 refreshes it on every pack) and downloaded as a plain file.
+        private const string DefaultVersionUrl = "https://gitee.com/V_HuaYan/Gadget/raw/master/CHANGELOG.md";
+        private const string DefaultPackageUrl = "https://gitee.com/V_HuaYan/Gadget/raw/master/release/latest.zip";
         private const string DefaultShare = "1PPAo-s-AXvYV6QssWiAy7Q";
         private const string DefaultSharePwd = "ttcj";
         private const string DefaultShareFolder = "MHToolbox";
@@ -917,7 +921,7 @@ namespace MengHuanToolbox
                 return 3;
             }
 
-            // ---- where is the published version? share first, GitHub as the fallback
+            // ---- where is the published version? share first, the repository as the fallback
             if (_cloudOnly && !_noCloud)
             {
                 try
@@ -939,7 +943,7 @@ namespace MengHuanToolbox
             }
             else if (_urlMode || _noCloud)
             {
-                Set("source", _urlMode ? "url" : "github");
+                Set("source", _urlMode ? "url" : "gitee");
                 string readErr = "";
                 _remoteText = "";
                 try { _remoteText = GetRemoteText(_versionUrl, VersionTimeoutSec); }
@@ -975,14 +979,14 @@ namespace MengHuanToolbox
                     {
                         Set("remote", VersionFromText(GetRemoteText(_versionUrl, VersionTimeoutSec)));
                         if (Get("remote") == "") { throw new InvalidOperationException("no \"## x.y.z\" line in " + _versionUrl); }
-                        Set("source", "github");
-                        Set("detail", "Baidu Pan: " + panErr + " | GitHub answered instead.");
+                        Set("source", "gitee");
+                        Set("detail", "Baidu Pan: " + panErr + " | Gitee answered instead.");
                     }
                     catch (Exception ex)
                     {
                         Set("status", "error");
                         Set("msg", panErr.Contains("in the share folder") ? "pan_empty" : "sources_unreachable");
-                        Set("detail", "Baidu Pan: " + panErr + " | GitHub: " + ex.Message);
+                        Set("detail", "Baidu Pan: " + panErr + " | Gitee: " + ex.Message);
                         Save();
                         return 3;
                     }
@@ -1025,7 +1029,7 @@ namespace MengHuanToolbox
             Save();
 
             // The share can announce a version but cannot hand over the file. A gap fill always
-            // downloads (the default GitHub package is the one carrying ui\ and the root shell).
+            // downloads (the default repository package is the one carrying ui\ and the root shell).
             if (Get("source") == "cloud" && !_pkgExplicit && _gapMode == 0)
             {
                 Set("status", "manual");
@@ -1063,7 +1067,7 @@ namespace MengHuanToolbox
             string stage = Path.Combine(_tmpRoot, "stage");
             ExtractZip(zipPath, stage);
 
-            // A GitHub zip wraps everything in one folder (Gadget-master\); a hand-made zip may not.
+            // A packed release wraps everything in one folder (the version folder); a hand-made zip may not.
             string[] topDirs = Directory.GetDirectories(stage);
             string[] topFiles = Directory.GetFiles(stage);
             string pkgRoot;

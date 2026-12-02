@@ -2494,7 +2494,7 @@
                 setStatus('检查更新：发现 v' + remote);
             }
         } else if (st === 'manual') {
-            updSay('网盘上已发布 v' + remote + '（当前 v' + local + '）。「自动更新」走 GitHub 下载；连不上就点下面的下载页手动换。', 'warn');
+            updSay('网盘上已发布 v' + remote + '（当前 v' + local + '）。「自动更新」走 Gitee 下载；连不上就点下面的下载页手动换。', 'warn');
             $('btnUpdApply').hidden = false;
             updShowLink(d.link);
             setStatus('检查更新：网盘已发布 v' + remote);
@@ -2526,7 +2526,7 @@
         } else {
             var msg = d.msg || '';
             if (msg === 'pan_empty') {
-                updSay('网盘里还没看到新包，GitHub 也没读到新版本；多半是刚发布还没传完，过十分钟再检查一次。', 'err');
+                updSay('网盘里还没看到新包，Gitee 也没读到新版本；多半是刚发布还没传完，过十分钟再检查一次。', 'err');
             } else if (msg === 'package_stale') {
                 updSay('网盘上已经是 v' + remote + '，但能自动下载的包还是旧的；没动你的文件，免得换回旧版。可以点下面的下载页手动换。', 'err');
             } else if (msg === 'local_version_missing') {
@@ -2569,10 +2569,10 @@
 
         upd.busy = true;
         var gen = ++upd.gen;
-        // 检查：网盘 + GitHub，给 150 秒；更新：下载 + 解压 + 替换，给 330 秒
+        // 检查：网盘 + Gitee，给 150 秒；更新：下载 + 解压 + 替换，给 330 秒
         var timeoutMs = mode === 'apply' ? 330000 : 150000;
         if (mode === 'apply') {
-            updSay('正在连 GitHub 下载新版本，请不要关闭工具箱…', '');
+            updSay('正在连 Gitee 下载新版本，请不要关闭工具箱…', '');
         } else {
             updSay('正在检查更新…', '');
         }
@@ -2594,7 +2594,7 @@
             }).catch(function () {
                 var args = ['-Mode', apply ? 'apply' : 'check'];
                 if (apply) {
-                    // 整包只有 GitHub 拿得到，网盘只肯报版本（与经典版一致）
+                    // 整包只有 Gitee 拿得到，网盘只肯报版本（与经典版一致）
                     args.push('-NoCloud');
                 }
                 args.push('-Root', upd.root, '-OutFile', updStatePath());
@@ -2634,7 +2634,7 @@
         updAutoLoad();
         $('btnUpdCheck').addEventListener('click', function () { updRun('check'); });
         $('btnUpdApply').addEventListener('click', function () {
-            if (!window.confirm('现在从 GitHub 下载并替换工具箱文件？本机数据都会保留，更新完要重开工具箱才生效。')) { return; }
+            if (!window.confirm('现在从 Gitee 下载并替换工具箱文件？本机数据都会保留，更新完要重开工具箱才生效。')) { return; }
             updRun('apply');
         });
         $('btnUpdLink').addEventListener('click', function () {

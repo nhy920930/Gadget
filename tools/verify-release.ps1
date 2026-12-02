@@ -16,6 +16,8 @@
 #   5) Cloud     : if dist\MHToolbox already carries this version's files they must be byte-identical
 #                  (the double-click bat refreshes that folder with sync-cloud -NoOpen before
 #                  verifying, so a stale or missing copy is only a NOTE, never a FAIL)
+#   5b) Online   : release\latest.zip, the package "check for updates" downloads from the
+#                  repository, must hold this build (same entries, launcher built after the sources)
 #   6) Exe       : copy the exe to .check\, run it with --unpack-only (no window, mshta is not
 #                  started), expect every packaged file in the unpacked tree byte-identical, the
 #                  .version marker and no BOM in the HTA, then clean up. -Smoke starts the exe for
@@ -46,6 +48,46 @@ function Get-HashOfStream($stream) {
     try { return ([BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-', '') }
     finally { $sha.Dispose() }
 }
+# Entry hashes of a release zip, keyed by the path inside the version folder and leaving the
+# launcher out: it is a fresh compile every pack and is judged by its build time instead.
+function Get-ZipEntryHashes($zipPath) {
+    $map = @{}
+    $z = [IO.Compression.ZipFile]::OpenRead($zipPath)
+    try {
+        foreach ($e in $z.Entries) {
+            if ([string]::IsNullOrEmpty($e.Name)) { continue }
+            $rel = $e.FullName.Replace('/', '\')
+            $i = $rel.IndexOf('\')
+            if ($i -ge 0) { $rel = $rel.Substring($i + 1) }
+            if ($rel -eq 'Toolbox.exe') { continue }
+            $s = $e.Open()
+            try { $map[$rel] = Get-HashOfStream $s } finally { $s.Dispose() }
+        }
+    } finally { $z.Dispose() }
+    return $map
+}
+function Get-ZipPeStamp($zipPath) {
+    $z = [IO.Compression.ZipFile]::OpenRead($zipPath)
+    try {
+        foreach ($e in $z.Entries) {
+            if ($e.Name -ne 'Toolbox.exe') { continue }
+            $ms = New-Object IO.MemoryStream
+            try {
+                $s = $e.Open()
+                try { $s.CopyTo($ms) } finally { $s.Dispose() }
+                $b = $ms.ToArray()
+            } finally { $ms.Dispose() }
+            if ($b.Length -lt 0x40) { return $null }
+            $pe = [BitConverter]::ToInt32($b, 0x3C)
+            if ($pe -le 0 -or $pe -gt ($b.Length - 16)) { return $null }
+            if ([BitConverter]::ToUInt32($b, $pe) -ne 0x00004550) { return $null }
+            $sec = [BitConverter]::ToUInt32($b, $pe + 8)
+            if ($sec -eq 0) { return $null }
+            return ([datetime]'1970-01-01Z').ToLocalTime().AddSeconds([double]$sec)
+        }
+    } finally { $z.Dispose() }
+    return $null
+}
 function Compare-Source($source, $packed, $label) {
     if (-not (Test-Path -LiteralPath $source)) { Bad ($label + ': source file missing'); return }
     if (-not (Test-Path -LiteralPath $packed)) { Bad ($label + ': not found in package'); return }
@@ -57,7 +99,7 @@ function Compare-Source($source, $packed, $label) {
 # compiles it at pack time with the .NET Framework csc, which stamps a fresh PE timestamp and MVID
 # into every build. Two builds of identical source therefore never hash the same, so a byte
 # comparison can only ever say "differs", even when the package is perfect. The repository root
-# does carry a copy (stage 1c refreshes it while packing, so the repository zip - what an online
+# does carry a copy (stage 1c refreshes it while packing, so release\latest.zip - what an online
 # update downloads - can fill the shell in too), but that copy is still a build product: a clone
 # that has not packed yet holds an older build, and packing again rewrites it. The question that
 # matters is "was this exe compiled from the shell sources currently in the repo", so read the PE
@@ -204,6 +246,45 @@ foreach ($rel in ($stageFiles.Keys | Sort-Object)) {
     if ($rel -like 'app\shell\*.dll' -or ($rel -notlike '*\*' -and $rel -like '*.dll')) { $src = Join-Path $root ('tools\vendor\webview2\' + [IO.Path]::GetFileName($rel)) }
     if (-not (Test-Path -LiteralPath $src)) { Note ('no repo source to compare: ' + $rel); continue }
     Compare-Source $src $stageFiles[$rel] $rel
+}
+
+# ---- 5b) the committed online package must be this build ------------------------
+# "Check for updates" downloads release\latest.zip through the plain raw endpoint (Gitee answers
+# the archive endpoints with a login page), so a copy left behind by an older build would hand
+# players the wrong files even though everything in dist\ is perfect. Entries are compared by
+# hash; the launcher inside the zip by its PE build time (csc stamps every build differently).
+$repoPkg = Join-Path $root 'release\latest.zip'
+if ($DistDir -ne 'dist') {
+    Note 'release\latest.zip not checked (this is not the real dist)'
+} elseif (-not (Test-Path -LiteralPath $repoPkg)) {
+    Note 'release\latest.zip missing: make-release.ps1 writes it, and without it an online update has no package to download'
+} else {
+    $want = Get-ZipEntryHashes $zip.FullName
+    $have = Get-ZipEntryHashes $repoPkg
+    $diff = @()
+    foreach ($rel in $want.Keys) {
+        if (-not $have.ContainsKey($rel)) { $diff += ($rel + ' (missing)'); continue }
+        if ($have[$rel] -ne $want[$rel]) { $diff += $rel }
+    }
+    foreach ($rel in $have.Keys) { if (-not $want.ContainsKey($rel)) { $diff += ($rel + ' (no longer packaged)') } }
+    if ($diff.Count -gt 0) {
+        $more = ''
+        if ($diff.Count -gt 5) { $more = ' (+' + ($diff.Count - 5) + ' more)' }
+        Bad ('release\latest.zip is not this build: ' + (@($diff | Select-Object -First 5) -join ', ') + $more)
+    } else {
+        $stamp = Get-ZipPeStamp $repoPkg
+        $newest = $null
+        foreach ($rel in @('shell\ToolboxShell.cs', 'shell\ToolboxTasks.cs', 'shell\ToolboxLook.cs', 'shell\app.manifest', 'tools\icon\app.ico')) {
+            $p = Join-Path $root $rel
+            if (-not (Test-Path -LiteralPath $p)) { continue }
+            $t = (Get-Item -LiteralPath $p).LastWriteTime
+            if ($newest -eq $null -or $t -gt $newest) { $newest = $t }
+        }
+        if ($stamp -eq $null) { Bad 'release\latest.zip: no readable Toolbox.exe inside' }
+        elseif ($newest -ne $null -and $stamp -lt $newest.AddSeconds(-2)) {
+            Bad ('release\latest.zip carries a launcher compiled ' + $stamp.ToString('yyyy-MM-dd HH:mm:ss') + ', older than the shell source - repack')
+        } else { Ok 'release\latest.zip is this build (online update has a package to download)' }
+    }
 }
 
 # ---- 6) the cloud folder, when it already holds this version ---------------------

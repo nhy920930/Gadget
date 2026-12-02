@@ -226,7 +226,7 @@
         background-color: #292d33; color: #d2d6da;
         border-color: #0e1013 #3c424a #3c424a #0e1013;
     }
-    /* 检查更新弹窗：网盘上先看到新版本时弹出，链接可点，另一个按钮改走 GitHub 自动下载 */
+    /* 检查更新弹窗：网盘上先看到新版本时弹出，链接可点，另一个按钮改走 Gitee 自动下载 */
     #updOverlay { z-index: 990; }
     #updDialog { z-index: 991; width: 460px; }
     #updTitle { margin-bottom: 6px; }
@@ -5510,11 +5510,11 @@
         EnvReport strProblems
     End Sub
     ' ===== 在线更新 =====
-    ' ocr\update_toolbox.ps1 先看百度网盘共享目录里的文件名：网盘一两秒就回，不用等 GitHub，
+    ' ocr\update_toolbox.ps1 先看百度网盘共享目录里的文件名：网盘一两秒就回，不用等 Gitee，
     ' 也不用翻墙；读到的新版本比本地新，就在 upd 弹窗里给出分享链接，另配一个“自动更新”按钮。
-    ' 网盘只肯说“有哪个版本”、不给匿名客户端下载链接，所以弹窗里的自动更新改走 GitHub
-    ' （-NoCloud）：读 GitHub 上的版本并整包下载替换；连不上或还没推上去，就留在弹窗里说明
-    ' 只能手动下载。网盘读不到（网络不通、被墙、目录还没传）才回退去问 GitHub。
+    ' 网盘只肯说“有哪个版本”、不给匿名客户端下载链接，所以弹窗里的自动更新改走 Gitee
+    ' （-NoCloud）：读 Gitee 上的版本并整包下载替换；连不上或还没推上去，就留在弹窗里说明
+    ' 只能手动下载。网盘读不到（网络不通、被墙、目录还没传）才回退去问 Gitee。
     ' 只有远程版本比本地 CHANGELOG.md 里的版本新才有动作，一致或更老什么都不做。
     ' 替换文件时保留 app\data：锁定的角色、框选区域、自检签名、宠环历史都还在。题库会被新包
     ' 的换掉（题库本可自己编辑/导入，否则新版题库永远到不了），换之前备份成 app\data\ocr_tiku.prev.txt。
@@ -5858,7 +5858,7 @@
         document.getElementById("btnUpdAuto").disabled = bBusy
         On Error GoTo 0
     End Sub
-    ' 自动下载走不通时（GitHub 连不上，或远端还没发布新包），只能让玩家自己去分享页拿：
+    ' 自动下载走不通时（Gitee 连不上，或远端还没发布新包），只能让玩家自己去分享页拿：
     ' 脚本结果里的 link= 优先（它会跟着 update_source.txt 里的 share= / pwd= 变），拿不到才用这里的默认值
     Function UpdShareUrl
         UpdShareUrl = "https://pan.baidu.com/s/1PPAo-s-AXvYV6QssWiAy7Q?pwd=ttcj"
@@ -5922,7 +5922,7 @@
         On Error GoTo 0
     End Sub
     ' 网盘上先看到新版本时用这个弹窗：链接可点（交给默认浏览器，不在 HTA 里跳走），
-    ' 旁边一个“自动更新”按钮改走 GitHub 下载，下载不成就留在窗里说明只能手动下载
+    ' 旁边一个“自动更新”按钮改走 Gitee 下载，下载不成就留在窗里说明只能手动下载
     Sub UpdDlgShow(strTitle, strBody)
         Dim objNotes
         On Error Resume Next
@@ -6046,7 +6046,7 @@
         UpdRun "auto"
     End Sub
     ' strMode：check 只查（网盘优先）、silent 开机静默只查（结论写按钮旁一行）、
-    ' apply 确认后直接更新、auto 弹窗里的自动更新。后两种只走 GitHub：整包只有在 GitHub 上拿得到，网盘只肯报版本。
+    ' apply 确认后直接更新、auto 弹窗里的自动更新。后两种只走 Gitee：整包只有在 Gitee 上拿得到，网盘只肯报版本。
     Sub UpdRun(strMode)
         Dim fso, strPs1, strOut, strCmd
         If updBusy Then Exit Sub
@@ -6072,7 +6072,7 @@
         End If
         UpdBusyUI True
         If strMode = "check" Or strMode = "silent" Then
-            ' 网盘一般一两秒就回，GitHub 只是兜底；15 秒读不到版本就算失败，两段串起来也够
+            ' 网盘一般一两秒就回，Gitee 只是兜底；15 秒读不到版本就算失败，两段串起来也够
             updTimeoutMs = 120000
             ' 静默检测不写状态行：进度和结论都只落在“检查更新”旁那一行
             If strMode = "check" Then
@@ -6083,7 +6083,7 @@
         Else
             ' 下载 + 解压 + 替换，留足 5 分钟
             updTimeoutMs = 300000
-            UpdNote "正在连 GitHub 下载新版本，请不要关闭工具箱…", ""
+            UpdNote "正在连 Gitee 下载新版本，请不要关闭工具箱…", ""
             ' 识别/监控还开着的话先停掉：它们正占着 ocr 目录里的脚本，正在运行的脚本可能替换失败
             On Error Resume Next
             If ocrWatchOn Then OcrWatchStop
@@ -6109,7 +6109,7 @@
             If strMode = "check" Or strMode = "silent" Then
                 strCmd = strCmd & " -Mode check"
             Else
-                ' 自动更新这条永远带 -NoCloud：包只有 GitHub 有，别再去网盘绕一圈
+                ' 自动更新这条永远带 -NoCloud：包只有 Gitee 有，别再去网盘绕一圈
                 strCmd = strCmd & " -Mode apply -NoCloud"
             End If
             strCmd = strCmd & " -Root " & ocrQuote & UpdRootDir() & ocrQuote & " -OutFile " & ocrQuote & strOut & ocrQuote
@@ -6183,7 +6183,7 @@
             UpdErrorText = strDetail
         End If
     End Function
-    ' 自动更新没成功（GitHub 上还没发布、连不上、或包不对）：弹窗不关，原因写在窗里，
+    ' 自动更新没成功（Gitee 上还没发布、连不上、或包不对）：弹窗不关，原因写在窗里，
     ' 链接还在，玩家可以再点一次或直接手动下载
     Sub UpdAutoFail(strWhy)
         Dim strBody
@@ -6557,8 +6557,8 @@
         End If
         If strStatus = "latest" Then
             If updMode = "auto" Then
-                ' 网盘说有新版本，GitHub 上却还是旧的（多半还没推上去）：自动这条路走不通
-                UpdAutoFail "GitHub 上现在还是 v" & strRemote & "，新版本多半还没推上去"
+                ' 网盘说有新版本，Gitee 上却还是旧的（多半还没推上去）：自动这条路走不通
+                UpdAutoFail "Gitee 上现在还是 v" & strRemote & "，新版本多半还没推上去"
                 Exit Sub
             End If
             UpdNote "已是最新版本 v" & strLocal, "#2e8b57"
@@ -6567,28 +6567,28 @@
         End If
         If strStatus = "local_newer" Then
             If updMode = "auto" Then
-                UpdAutoFail "GitHub 上的版本 v" & strRemote & " 比本地的 v" & strLocal & " 还旧"
+                UpdAutoFail "Gitee 上的版本 v" & strRemote & " 比本地的 v" & strLocal & " 还旧"
                 Exit Sub
             End If
             UpdNote "本地 v" & strLocal & " 比远程 v" & strRemote & " 新，不更新", ""
             Exit Sub
         End If
-        ' 网盘只肯报版本、不给匿名下载：弹窗里给分享链接，旁边的“自动更新”改走 GitHub
+        ' 网盘只肯报版本、不给匿名下载：弹窗里给分享链接，旁边的“自动更新”改走 Gitee
         If strStatus = "manual" Then
             updLink = strLink
-            UpdOfferShow strLocal, strRemote, UpdNotesHtmlText(strNotes, strLocal), "点「自动更新」由 GitHub 下载并替换；连不上就用下面的链接手动下载。本机数据都保留。"
+            UpdOfferShow strLocal, strRemote, UpdNotesHtmlText(strNotes, strLocal), "点「自动更新」由 Gitee 下载并替换；连不上就用下面的链接手动下载。本机数据都保留。"
             ' 窗里已经把版本和怎么更新都说全了，状态行不再重复一条
             UpdSetStatus "", ""
             Exit Sub
         End If
-        ' 网盘目录还是空的、GitHub 也没读到版本：多半是发布那边没传完，不怪玩家网络
+        ' 网盘目录还是空的、Gitee 也没读到版本：多半是发布那边没传完，不怪玩家网络
         If strMsg = "pan_empty" Then
             If updMode = "auto" Then
-                UpdAutoFail "GitHub 上没读到 v" & updOffer & "，网盘里也还没看到新包"
+                UpdAutoFail "Gitee 上没读到 v" & updOffer & "，网盘里也还没看到新包"
                 Exit Sub
             End If
-            UpdSetStatus "网盘里还没看到新包，GitHub 也没读到新版本", "#b33"
-            strAsk = "网盘里还没看到新包，GitHub 也没读到，所以没动你的文件。" & vbCrLf & _
+            UpdSetStatus "网盘里还没看到新包，Gitee 也没读到新版本", "#b33"
+            strAsk = "网盘里还没看到新包，Gitee 也没读到，所以没动你的文件。" & vbCrLf & _
                 "多半是刚发布、包还没传完，过十分钟再点一次「检查更新」就行。" & vbCrLf & vbCrLf & _
                 "要现在打开分享页看看吗？"
             If MsgBox(strAsk, vbYesNo + vbQuestion, "检查更新") = vbYes Then UpdOpenLink strLink
@@ -6608,11 +6608,11 @@
             Exit Sub
         End If
         If updMode = "auto" Then
-            UpdAutoFail "没连上 GitHub，或者被安全软件拦了 PowerShell（" & UpdErrorText(strDetail) & "）"
+            UpdAutoFail "没连上 Gitee，或者被安全软件拦了 PowerShell（" & UpdErrorText(strDetail) & "）"
             Exit Sub
         End If
         UpdSetStatus "没能检查更新，稍后再点一次试试", "#b33"
-        strAsk = "这次没检查成功，可能是网络不通（浏览器也打不开 GitHub 或网盘），" & _
+        strAsk = "这次没检查成功，可能是网络不通（浏览器也打不开 Gitee 或网盘），" & _
             "或者安全软件把工具箱调起的 PowerShell 拦了。" & vbCrLf & _
             "连上网再点一次「检查更新」通常就好，也可以直接去分享页手动下载。" & vbCrLf & vbCrLf & _
             "技术细节（给排查用）：" & UpdErrorText(strDetail) & vbCrLf & vbCrLf & _

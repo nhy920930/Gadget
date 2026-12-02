@@ -11,21 +11,24 @@
 #           by the one from the package (the question bank can be edited in the toolbox, so a
 #           hand-edited copy would otherwise be lost without trace).
 #
-# Where the version comes from (default: the Baidu Pan share first, GitHub as the fallback):
+# Where the version comes from (default: the Baidu Pan share first, the Gitee repository as the
+# fallback):
 #   The release folder shared on Baidu Pan is asked first. That folder is readable without
 #   logging in - submit the access code, take the cookie it sets, then ask for the listing - so
 #   the newest "_v<version>.zip" (or ".exe") name in it IS the published version, and it answers
-#   in a second or two instead of depending on GitHub being reachable. Baidu gives an anonymous
-#   client no download link (sharedownload answers errno=118 "illegal operation"), so a version
-#   found only there is reported as status=manual: the caller shows the share link and offers
-#   the GitHub route as a button, which is exactly -NoCloud.
-#   GitHub carries both the version record and the package, so it is asked whenever the share
-#   cannot be read, and it is the only side that can hand the package over. A package= override
-#   (or -PackageUrl) is still fetched when only the share knows a version.
+#   in a second or two instead of depending on the repository being reachable. Baidu gives an
+#   anonymous client no download link (sharedownload answers errno=118 "illegal operation"), so a
+#   version found only there is reported as status=manual: the caller shows the share link and
+#   offers the repository route as a button, which is exactly -NoCloud.
+#   The repository carries both the version record (raw CHANGELOG.md) and the package
+#   (release\latest.zip, fetched raw as well: Gitee hands out source archives only to a logged-in
+#   visitor, which a player is not), so it is asked whenever the share cannot be read, and it is
+#   the only side that can hand the package over. A package= override (or -PackageUrl) is still
+#   fetched when only the share knows a version.
 #   When only one of the two is readable the other one is simply skipped, never fatal.
 #
-# -NoCloud skips the share entirely (GitHub only: the HTA auto-update button, the offline test),
-# -CloudOnly does the opposite (share only), -VersionUrl/-PackageUrl pin plain url mode.
+# -NoCloud skips the share entirely (repository only: the HTA auto-update button, the offline
+# test), -CloudOnly does the opposite (share only), -VersionUrl/-PackageUrl pin plain url mode.
 #
 # app\data\update_source.txt can move or pin the sources, one key=value per line:
 #   share=<share path or https://pan.baidu.com/s/xxxx>  default 1PPAo-s-AXvYV6QssWiAy7Q
@@ -38,7 +41,7 @@
 # Progress goes to -OutFile as plain key=value lines, rewritten in full after every step, so
 # the caller can show "downloading..." and then pick up the final status without a protocol:
 #   status=checking|downloading|extracting|applying|available|manual|latest|local_newer|applied|error
-#   local=1.2.2  remote=1.2.3  cloud=1.2.3  source=github|cloud|url  files=13  msg=...  detail=...
+#   local=1.2.2  remote=1.2.3  cloud=1.2.3  source=gitee|cloud|url  files=13  msg=...  detail=...
 #   link=https://pan.baidu.com/s/<share>?pwd=<code>   (handed to the player when manual)
 # Every value sits on its own line and is only ever written by a whole-file replace, so the
 # reader never sees a half-written file.
@@ -62,14 +65,18 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
-# Windows PowerShell 5.1 still offers TLS 1.0 first, and GitHub refuses that handshake.
+# Windows PowerShell 5.1 still offers TLS 1.0 first, and the hosts refuse that handshake.
 try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor `
         [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls11
 } catch { }
 
-$defaultVersionUrl = 'https://raw.githubusercontent.com/nhy920930/Gadget/master/CHANGELOG.md'
-$defaultPackageUrl = 'https://codeload.github.com/nhy920930/Gadget/zip/refs/heads/master'
+# The repository is a mirror of the project on Gitee. Both files are read through the raw
+# endpoint: the archive endpoints (repository/archive/master.zip) answer a HTML login page to an
+# anonymous client, so the release package is kept committed at release\latest.zip instead
+# (make-release.ps1 refreshes it on every pack) and downloaded as a plain file.
+$defaultVersionUrl = 'https://gitee.com/V_HuaYan/Gadget/raw/master/CHANGELOG.md'
+$defaultPackageUrl = 'https://gitee.com/V_HuaYan/Gadget/raw/master/release/latest.zip'
 $defaultShare = '1PPAo-s-AXvYV6QssWiAy7Q'
 $defaultSharePwd = 'ttcj'
 $defaultShareFolder = 'MHToolbox'
@@ -85,9 +92,9 @@ $panUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, l
 # Baidu Pan answers in one or two seconds when it answers at all. 12 s keeps a dead network from
 # eating the whole budget: the share is asked first and the HTA gives up after 120 s.
 $panTimeoutSec = 12
-# GitHub is only the fallback now, so it gets 15 s: if it has not answered by then the check fails
-# instead of making the player wait on a hung connection. The same 15 s covers the auto-update
-# path (-NoCloud), where GitHub is the only source.
+# The repository is only the fallback now, so it gets 15 s: if it has not answered by then the
+# check fails instead of making the player wait on a hung connection. The same 15 s covers the
+# auto-update path (-NoCloud), where the repository is the only source.
 $versionTimeoutSec = 15
 
 # ---------------------------------------------------------------- result file
@@ -447,8 +454,8 @@ if ($Share -match '^https?://') { throw ('Not a share path: ' + $Share) }
 
 # A version= line (file or switch) means plain url mode: the share is then never touched.
 $urlMode = ($VersionUrl -ne '')
-# A package that was named explicitly is not the dead GitHub default, so it can still be fetched
-# when only the share knows a version (a mirror, or the offline test, looks exactly like that).
+# A package that was named explicitly is not the default repository one, so it can still be
+# fetched when only the share knows a version (a mirror, or the offline test, looks just so).
 $pkgExplicit = ($PackageUrl -ne '')
 if ($VersionUrl -eq '') { $VersionUrl = $defaultVersionUrl }
 if ($PackageUrl -eq '') { $PackageUrl = $defaultPackageUrl }
@@ -480,8 +487,8 @@ try {
     }
 
     # ---- where is the published version?
-    # The share first: it answers in a second or two and does not depend on GitHub being
-    # reachable. GitHub is the fallback, and the only side that can hand the package over.
+    # The share first: it answers in a second or two and does not depend on the repository being
+    # reachable. The repository is the fallback, and the only side that can hand the package over.
     if ($CloudOnly -and -not $NoCloud) {
         # Test hook: the share only, so a release-side problem can be shown without a mirror.
         try {
@@ -500,7 +507,7 @@ try {
             exit 3
         }
     } elseif ($urlMode -or $NoCloud) {
-        $S.source = $(if ($urlMode) { 'url' } else { 'github' })
+        $S.source = $(if ($urlMode) { 'url' } else { 'gitee' })
         $readErr = ''
         $remoteText = ''
         try {
@@ -531,14 +538,14 @@ try {
             try {
                 $S.remote = Get-VersionFromText (Get-RemoteText $VersionUrl $versionTimeoutSec)
                 if ($S.remote -eq '') { throw ('no "## x.y.z" line in ' + $VersionUrl) }
-                $S.source = 'github'
-                $S.detail = 'Baidu Pan: ' + $panErr + ' | GitHub answered instead.'
+                $S.source = 'gitee'
+                $S.detail = 'Baidu Pan: ' + $panErr + ' | Gitee answered instead.'
             } catch {
                 $S.status = 'error'
                 # An empty share folder is a release-side problem, not a network one: keep it apart
                 # so the dialog can say "try again later" instead of blaming the player's network.
                 if ($panErr.Contains('in the share folder')) { $S.msg = 'pan_empty' } else { $S.msg = 'sources_unreachable' }
-                $S.detail = 'Baidu Pan: ' + $panErr + ' | GitHub: ' + $_.Exception.Message
+                $S.detail = 'Baidu Pan: ' + $panErr + ' | Gitee: ' + $_.Exception.Message
                 Save-State
                 exit 3
             }
@@ -573,8 +580,8 @@ try {
 
     # ---- what changed between the two versions
     # The dialog shows this before asking whether to update. The share only announces a version,
-    # so on that path the notes need one short extra read: a slow or blocked GitHub costs the
-    # notes, never the check itself.
+    # so on that path the notes need one short extra read: a slow or blocked repository costs
+    # the notes, never the check itself.
     if ($remoteText -eq '') {
         try { $remoteText = Get-RemoteText $VersionUrl 6 } catch { $remoteText = '' }
     }
@@ -585,8 +592,8 @@ try {
     # was named explicitly there is nothing to download, so say so and let the caller offer the
     # share link. Never pretend the update happened.
     # A gap fill always has to download, so it is not handed over to the manual path even when
-    # only the share answered: the default GitHub package is the one that carries ui\ and app\shell\
-    # as well. A package that is still older is caught by the package_stale check below.
+    # only the share answered: the default repository package is the one that carries ui\ and the
+    # root shell as well. A package that is still older is caught by the package_stale check below.
     if ($S.source -eq 'cloud' -and -not $pkgExplicit -and -not $gapMode) {
         $S.status = 'manual'
         $S.msg = 'manual_update'
@@ -628,7 +635,7 @@ try {
     # ZipFile refuses entries that point outside the target folder (zip slip) on .NET 4.6.1+.
     [IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $stage)
 
-    # A GitHub zip wraps everything in one folder (Gadget-master\); a hand-made zip may not.
+    # A packed release wraps everything in one folder (the version folder), a hand-made zip may not.
     $topDirs = @(Get-ChildItem -LiteralPath $stage -Directory)
     $topFiles = @(Get-ChildItem -LiteralPath $stage -File)
     if ($topFiles.Count -eq 0 -and $topDirs.Count -eq 1 -and
@@ -644,7 +651,7 @@ try {
         throw 'The package has no .hta under app\.'
     }
 
-    # The version came from one source (the share) and the package from another (GitHub), so the
+    # The version came from one source (the share) and the package from another (Gitee), so the
     # package must not be allowed to install something older than the user was just told about:
     # that would look like a downgrade and leave the cloud copy ahead of the installed one.
     $pkgNotes = Join-Path $pkgRoot 'CHANGELOG.md'
