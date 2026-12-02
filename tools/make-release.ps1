@@ -261,8 +261,37 @@ if (Test-Path -LiteralPath $buildShell) {
 # binaries into the next commit, so the repository zip becomes a complete package the toolbox can
 # install on its own.
 # Only a real dist\ build touches the working tree: a test build elsewhere must not change the
-# repository. Identical files are skipped, but csc stamps a new PE timestamp on every build, so in
-# practice the four files do change and want a commit after packing.
+# repository.
+# The copy must not dirty the working tree on every pack: csc stamps a new PE timestamp (and MVID)
+# into each build, so two builds of the same source never hash the same. The three dlls are copied
+# verbatim and compare by hash, but for Toolbox.exe the question is the one verify-release.ps1
+# asks - "was this copy built from the shell sources currently in the repo" - so read its PE
+# timestamp back and replace it only when a source moved after that build (or the size changed,
+# which no rebuild of the same source does). A plain repack therefore ends with "nothing to
+# commit" instead of four binary files in git status.
+function Get-MakePeStamp($path) {
+    $fs = $null
+    try {
+        $fs = [IO.File]::OpenRead($path)
+        $br = New-Object IO.BinaryReader($fs)
+        $fs.Position = 0x3C
+        $pe = $br.ReadInt32()
+        if ($pe -le 0 -or $pe -gt ($fs.Length - 16)) { return $null }
+        $fs.Position = $pe
+        if ($br.ReadUInt32() -ne 0x00004550) { return $null }
+        $fs.Position = $pe + 8
+        $sec = $br.ReadUInt32()
+        if ($sec -eq 0) { return $null }
+        return ([datetime]'1970-01-01Z').ToLocalTime().AddSeconds([double]$sec)
+    } catch { return $null } finally { if ($fs -ne $null) { $fs.Dispose() } }
+}
+$shellNewest = $null
+foreach ($rel in @('shell\ToolboxShell.cs', 'shell\ToolboxTasks.cs', 'shell\ToolboxLook.cs', 'shell\app.manifest', 'tools\icon\app.ico')) {
+    $p = Join-Path $root $rel
+    if (-not (Test-Path -LiteralPath $p)) { continue }
+    $t = (Get-Item -LiteralPath $p).LastWriteTime
+    if ($shellNewest -eq $null -or $t -gt $shellNewest) { $shellNewest = $t }
+}
 $repoLine = 'skipped (not building into dist)'
 if ($OutDir -eq 'dist') {
     $repoNames = @('Toolbox.exe', 'WebView2Loader.dll', 'Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll')
@@ -273,10 +302,18 @@ if ($OutDir -eq 'dist') {
         $srcFile = Join-Path $stage $leaf
         $dstFile = Join-Path $root $leaf
         if (-not (Test-Path -LiteralPath $srcFile)) { continue }
-        $h1 = (Get-FileHash -LiteralPath $srcFile -Algorithm SHA256).Hash
-        if ((Test-Path -LiteralPath $dstFile) -and $h1 -eq (Get-FileHash -LiteralPath $dstFile -Algorithm SHA256).Hash) {
-            $repoSame++
-            continue
+        if (Test-Path -LiteralPath $dstFile) {
+            if ($leaf -eq 'Toolbox.exe') {
+                $built = Get-MakePeStamp $dstFile
+                $sameSize = ((Get-Item -LiteralPath $dstFile).Length -eq (Get-Item -LiteralPath $srcFile).Length)
+                if ($sameSize -and $built -ne $null -and ($shellNewest -eq $null -or $built -ge $shellNewest.AddSeconds(-2))) {
+                    $repoSame++
+                    continue
+                }
+            } elseif ((Get-FileHash -LiteralPath $srcFile -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $dstFile -Algorithm SHA256).Hash) {
+                $repoSame++
+                continue
+            }
         }
         try {
             Copy-Item -LiteralPath $srcFile -Destination $dstFile -Force
@@ -289,9 +326,9 @@ if ($OutDir -eq 'dist') {
     if ($repoBusy.Count -gt 0) {
         $repoLine = 'PARTIAL: ' + $repoDone + ' updated, ' + $repoSame + ' unchanged, could not replace ' + ($repoBusy -join ', ') + ' (close the toolbox and pack again)'
     } elseif ($repoDone -eq 0) {
-        $repoLine = $repoSame + ' file(s) already identical, nothing to commit'
+        $repoLine = 'nothing to commit (' + $repoSame + ' file(s) already current, built from these sources)'
     } else {
-        $repoLine = $repoDone + ' file(s) updated in the repository root, commit them so the online package carries the shell'
+        $repoLine = 'repository root updated (' + $repoDone + ' file(s)), commit them so the online package carries the shell'
     }
 }
 
@@ -345,7 +382,7 @@ if ($staleStaged) {
 # Only the real dist\ is published: a test build in another folder must never reach players.
 # A problem here never fails the release - the files are already complete in dist\.
 if ($OutDir -ne 'dist') {
-    Write-Output 'Cloud  : skipped (not building into dist\)'
+    Write-Output 'Cloud  : skipped (not building into dist)'
 } elseif ($NoCloud) {
     Write-Output 'Cloud  : skipped (-NoCloud)'
 } else {
